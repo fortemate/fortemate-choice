@@ -26,7 +26,7 @@ npm run build:hosting
 npm run preview:hosting
 ```
 
-The preview server listens on loopback port `8787`. Keep it local. `build:hosting` writes Cloudflare output under `.cloudflare/output/v0/`; the existing `dist-laboratory/` output is unchanged. Use `http://127.0.0.1:8081` instead when exercising the CI fixture. The preview must never silently select an API target when the variable is absent. A hostname prefix is a build guard, not proof that its API and database are isolated.
+The preview server listens on loopback port `8787`. Keep it local. `build:hosting` writes Cloudflare output under `.cloudflare/output/v0/` with the beta toolchain and `.cloudflare/output/v1/` with the RC toolchain; the existing `dist-laboratory/` output is unchanged. Use `http://127.0.0.1:8081` instead when exercising the CI fixture. The preview must never silently select an API target when the variable is absent. A hostname prefix is a build guard, not proof that its API and database are isolated.
 
 ## Checks
 
