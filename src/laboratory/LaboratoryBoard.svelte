@@ -16,12 +16,12 @@
 	{#each cells as piece, index (index)}
 		<div class="lab-square" class:lab-dark-square={(Math.floor(index / 8) + index) % 2 === 1}>
 			{#if piece}<img src={getPieceImage(piece)} alt="" draggable="false" />{/if}
-			{#if index % 8 === 0}<span class="lab-rank" aria-hidden="true"
-					>{seat === 'White' ? 8 - Math.floor(index / 8) : Math.floor(index / 8) + 1}</span
-				>{/if}
-			{#if index >= 56}<span class="lab-file" aria-hidden="true"
-					>{'abcdefgh'[seat === 'White' ? index % 8 : 7 - (index % 8)]}</span
-				>{/if}
+			{#if index % 8 === 0}<span class="lab-rank" aria-hidden="true">
+					{seat === 'White' ? 8 - Math.floor(index / 8) : Math.floor(index / 8) + 1}
+				</span>{/if}
+			{#if index >= 56}<span class="lab-file" aria-hidden="true">
+					{'abcdefgh'[seat === 'White' ? index % 8 : 7 - (index % 8)]}
+				</span>{/if}
 		</div>
 	{/each}
 </div>

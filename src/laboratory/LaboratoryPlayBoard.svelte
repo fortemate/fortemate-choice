@@ -143,8 +143,9 @@
 						onkeydown={(event) => key(event, index)}
 					>
 						{#if piece}<img src={getPieceImage(piece)} alt="" draggable="false" />{/if}
-						{#if column === 0}<span class="lab-rank" aria-hidden="true">{square(index)[1]}</span
-							>{/if}
+						{#if column === 0}<span class="lab-rank" aria-hidden="true">
+								{square(index)[1]}
+							</span>{/if}
 						{#if row === 7}<span class="lab-file" aria-hidden="true">{square(index)[0]}</span>{/if}
 					</button>
 				{/each}
@@ -163,16 +164,20 @@
 						onmove(move);
 						await tick();
 						focusBoard();
-					}}>{pieces[move[4]]}</button
-				>{/each}
+					}}
+				>
+					{pieces[move[4]]}
+				</button>{/each}
 			<button
 				class="lab-text-button"
 				type="button"
 				onclick={() => {
 					promotions = [];
 					focusBoard();
-				}}>{m.lab_game_cancel()}</button
+				}}
 			>
+				{m.lab_game_cancel()}
+			</button>
 		</fieldset>
 	{/if}
 </div>
