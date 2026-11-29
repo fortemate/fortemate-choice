@@ -100,39 +100,42 @@
 				type="button"
 				disabled={session.rematchPending}
 				onclick={() => session.rematch()}
-				>{session.rematchPending
+			>
+				{session.rematchPending
 					? m.laboratory_review_checking()
 					: session.rematchWaiting
 						? m.laboratory_review_check_rematch()
-						: m.laboratory_review_offer_rematch()} <span aria-hidden="true">→</span></button
-			>
+						: m.laboratory_review_offer_rematch()} <span aria-hidden="true">→</span>
+			</button>
 			{#if session.rematchWaiting}<button
 					class="lab-secondary"
 					type="button"
 					disabled={session.rematchPending}
-					onclick={() => session.rematch(false)}>{m.laboratory_review_withdraw_consent()}</button
-				>{/if}
+					onclick={() => session.rematch(false)}
+				>
+					{m.laboratory_review_withdraw_consent()}
+				</button>{/if}
 		</div>
 		{#if session.rematchWaiting}<p role="status" class="lab-hint">
 				{m.laboratory_review_waiting_consent()}
 			</p>{/if}
 	{/if}
-	<button class="lab-secondary" type="button" onclick={review} disabled={loading}
-		>{loading
+	<button class="lab-secondary" type="button" onclick={review} disabled={loading}>
+		{loading
 			? m.laboratory_review_loading()
 			: open
 				? m.laboratory_review_refresh()
-				: m.laboratory_review_open()}</button
-	>
+				: m.laboratory_review_open()}
+	</button>
 	{#if error}<p role="alert" class="lab-alert">{error}</p>{/if}
 </section>
 {#if open && record}
 	<section class="lab-review" aria-labelledby="lab-review-title">
 		<div class="lab-game-top">
 			<h2 id="lab-review-title" bind:this={heading} tabindex="-1">{m.laboratory_review_title()}</h2>
-			<button type="button" class="lab-text-button" onclick={() => (open = false)}
-				>{m.laboratory_review_close()}</button
-			>
+			<button type="button" class="lab-text-button" onclick={() => (open = false)}>
+				{m.laboratory_review_close()}
+			</button>
 		</div>
 		<p class="lab-hint">
 			{m.laboratory_review_variant()} · {m.laboratory_review_revision({
@@ -150,29 +153,37 @@
 						class="lab-secondary"
 						type="button"
 						disabled={index === 0}
-						onclick={() => (index = 0)}>{m.laboratory_review_start()}</button
+						onclick={() => (index = 0)}
 					>
+						{m.laboratory_review_start()}
+					</button>
 					<button
 						class="lab-secondary"
 						type="button"
 						disabled={index === 0}
 						onclick={() => (index -= 1)}
-						aria-label={m.laboratory_review_previous_turn()}>←</button
+						aria-label={m.laboratory_review_previous_turn()}
 					>
+						←
+					</button>
 					<span role="status">{index} / {record.turns.length}</span>
 					<button
 						class="lab-secondary"
 						type="button"
 						disabled={index === record.turns.length}
 						onclick={() => (index += 1)}
-						aria-label={m.laboratory_review_next_turn()}>→</button
+						aria-label={m.laboratory_review_next_turn()}
 					>
+						→
+					</button>
 					<button
 						class="lab-secondary"
 						type="button"
 						disabled={index === record.turns.length}
-						onclick={() => (index = record!.turns.length)}>{m.laboratory_review_end()}</button
+						onclick={() => (index = record!.turns.length)}
 					>
+						{m.laboratory_review_end()}
+					</button>
 				</nav>
 			</div>
 			<div class="lab-action-panel">
@@ -207,9 +218,9 @@
 							? m.laboratory_review_selected_pair()
 							: ''}
 					</p>{/each}
-				<button type="button" class="lab-secondary" onclick={download}
-					>{m.laboratory_review_download()} ↓</button
-				>
+				<button type="button" class="lab-secondary" onclick={download}>
+					{m.laboratory_review_download()} ↓
+				</button>
 			</div>
 		</div>
 	</section>

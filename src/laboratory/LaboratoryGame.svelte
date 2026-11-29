@@ -109,13 +109,13 @@
 {#if position && turn}
 	<div class="lab-game-top">
 		<h1 class="lab-game-title">{ended ? m.lab_game_finished() : m.lab_game_title()}</h1>
-		<span class="lab-turn-label"
-			>{ended
+		<span class="lab-turn-label">
+			{ended
 				? m.lab_game_unrated()
 				: turn.phase === 'PlayingSelectedPair'
 					? m.lab_game_to_move({ color: colorName(position.activeSeat) })
-					: m.lab_game_to_act({ color: colorName(position.activeSeat) })}</span
-		>
+					: m.lab_game_to_act({ color: colorName(position.activeSeat) })}
+		</span>
 	</div>
 	{#if !game.connected && !ended}<div class="lab-alert lab-game-notice" role="status">
 			{m.lab_game_reconnect()}
@@ -141,8 +141,9 @@
 						position.activeSeat === otherSeat &&
 						turn.phase !== 'AwaitingPlayers'}
 					aria-label={m.laboratory_clock_label({ color: colorName(otherSeat) })}
-					>{clock(otherSeat)}</span
 				>
+					{clock(otherSeat)}
+				</span>
 			</div>
 			<LaboratoryPlayBoard
 				dfen={game.boardDfen}
@@ -169,26 +170,27 @@
 					class="lab-clock"
 					class:lab-clock-active={!ended && ownTurn && turn.phase !== 'AwaitingPlayers'}
 					aria-label={m.laboratory_clock_label({ color: colorName(game.seat) })}
-					>{clock(game.seat)}</span
 				>
+					{clock(game.seat)}
+				</span>
 			</div>
 		</section>
 		<aside class="lab-game-rail" aria-label={m.lab_game_controls()} bind:this={controls}>
 			<section class="lab-action-panel" aria-busy={game.pending}>
 				<div class="lab-action-head">
-					<span
-						>{ended
+					<span>
+						{ended
 							? m.lab_game_result()
 							: ownTurn
 								? m.lab_game_your_turn()
-								: m.lab_game_friend_turn()}</span
-					><span
-						>{game.rollingDice
+								: m.lab_game_friend_turn()}
+					</span><span>
+						{game.rollingDice
 							? m.lab_game_rolling_dice()
 							: game.pending
 								? m.lab_game_confirming()
-								: m.lab_game_two_pairs()}</span
-					>
+								: m.lab_game_two_pairs()}
+					</span>
 				</div>
 				<h2>{ended ? resultLabel() : phaseTitle}</h2>
 				{#if ended}
@@ -251,40 +253,44 @@
 								data-stage-action={selectable ? '' : undefined}
 								onclick={() => game.choosePair(index as PairIndex)}
 							>
-								<span class="lab-pair-caption"
-									>{m.lab_game_pair({ number: index + 1 })}<span aria-hidden="true"
-										>{chosen ? '✓' : ''}</span
-									></span
-								>
-								<span class="lab-pair-dice" aria-hidden="true"
-									>{#each pair as die, dieIndex (dieIndex)}<span class="lab-die"
-											><img
+								<span class="lab-pair-caption">
+									{m.lab_game_pair({ number: index + 1 })}<span aria-hidden="true">
+										{chosen ? '✓' : ''}
+									</span>
+								</span>
+								<span class="lab-pair-dice" aria-hidden="true">
+									{#each pair as die, dieIndex (dieIndex)}<span class="lab-die">
+											<img
 												src={`/pieces/cburnett/${position.activeSeat === 'White' ? 'w' : 'b'}${pieceLetters[die]}.svg`}
 												alt=""
-											/></span
-										>{/each}</span
-								>
+											/>
+										</span>{/each}
+								</span>
 								<span
 									class="lab-pair-state"
 									class:lab-pair-state-idle={turn.selectedPairIndex === null}
-									>{chosen
+								>
+									{chosen
 										? m.lab_game_locked()
 										: turn.selectedPairIndex !== null
 											? m.lab_game_not_selected()
-											: m.lab_game_whole()}</span
-								>
+											: m.lab_game_whole()}
+								</span>
 								{#if unplayable}<span
 										id={`lab-pair-pass-${index}`}
-										class="lab-pair-state lab-pair-warning">{m.lab_game_no_moves()}</span
-									>{/if}
+										class="lab-pair-state lab-pair-warning"
+									>
+										{m.lab_game_no_moves()}
+									</span>{/if}
 							</button>
 						{/each}
 						{#if turn.offers.length === 1}<div
 								class="lab-pair-placeholder"
 								aria-label={m.lab_game_second_missing()}
 							>
-								<span>{m.lab_game_pair({ number: 2 })}</span><span aria-hidden="true">? + ?</span
-								><span>{m.lab_game_not_rolled()}</span>
+								<span>{m.lab_game_pair({ number: 2 })}</span><span aria-hidden="true">
+									? + ?
+								</span><span>{m.lab_game_not_rolled()}</span>
 							</div>{/if}
 					</div>
 				{/if}
@@ -296,9 +302,10 @@
 						onclick={() => {
 							if (game.canAct && !game.rollingDice) game.rollDice();
 						}}
-						>{game.rollingDice ? m.lab_game_rolling_dice() : m.lab_game_roll_dice()}
-						<span aria-hidden="true">↗</span></button
-					>{/if}
+					>
+						{game.rollingDice ? m.lab_game_rolling_dice() : m.lab_game_roll_dice()}
+						<span aria-hidden="true">↗</span>
+					</button>{/if}
 				{#if turn.phase === 'AwaitingSecondRoll' && ownTurn}<button
 						type="button"
 						class="lab-primary"
@@ -307,9 +314,10 @@
 						onclick={() => {
 							if (game.canAct && !game.rollingDice) game.rollDice();
 						}}
-						>{game.rollingDice ? m.lab_game_rolling_dice() : m.lab_game_finish_roll()}
-						<span aria-hidden="true">↗</span></button
-					>{/if}
+					>
+						{game.rollingDice ? m.lab_game_rolling_dice() : m.lab_game_finish_roll()}
+						<span aria-hidden="true">↗</span>
+					</button>{/if}
 				{#if turn.phase === 'AwaitingPairChoice' && game.pending}
 					<p class="lab-choice-status" role="status">{m.lab_game_choosing()}</p>
 				{/if}
@@ -321,27 +329,27 @@
 								role="img"
 								aria-label={game.remainingDice.map((die) => names[die]).join(', ')}
 							>
-								{#each game.remainingDice as die, dieIndex (dieIndex)}<span class="lab-die"
-										><img
+								{#each game.remainingDice as die, dieIndex (dieIndex)}<span class="lab-die">
+										<img
 											src={`/pieces/cburnett/${position.activeSeat === 'White' ? 'w' : 'b'}${pieceLetters[die]}.svg`}
 											alt=""
-										/></span
-									>{/each}
+										/>
+									</span>{/each}
 							</span>{/if}
-						<span class="lab-selected-text"
-							>{m.lab_game_remaining({
+						<span class="lab-selected-text">
+							{m.lab_game_remaining({
 								number: turn.selectedPairIndex! + 1,
 								count: game.remainingDice.length,
-							})}</span
-						>
-						{#if game.pending && game.complete}<span class="lab-pending-status" role="status"
-								>{m.lab_game_sending()}</span
-							>{/if}
+							})}
+						</span>
+						{#if game.pending && game.complete}<span class="lab-pending-status" role="status">
+								{m.lab_game_sending()}
+							</span>{/if}
 					</div>
 					{#if ownTurn}<div class="lab-draft-moves" aria-label={m.lab_game_draft()}>
-							{#each game.draft as move, index (index)}<span
-									>{move.slice(0, 2)}–{move.slice(2)}{move.length > 4 ? ` (${move[4]})` : ''}</span
-								>{/each}
+							{#each game.draft as move, index (index)}<span>
+									{move.slice(0, 2)}–{move.slice(2)}{move.length > 4 ? ` (${move[4]})` : ''}
+								</span>{/each}
 						</div>
 					{/if}
 				{/if}
@@ -357,31 +365,37 @@
 								type="button"
 								class="lab-secondary"
 								disabled={!game.canAct}
-								onclick={() => game.respondDraw(false)}>{m.lab_game_decline()}</button
-							><button
+								onclick={() => game.respondDraw(false)}
+							>
+								{m.lab_game_decline()}
+							</button><button
 								type="button"
 								class="lab-secondary"
 								disabled={!game.canAct}
-								onclick={() => game.respondDraw(true)}>{m.lab_game_accept_draw()}</button
+								onclick={() => game.respondDraw(true)}
 							>
+								{m.lab_game_accept_draw()}
+							</button>
 						</div>
 					</section>{/if}
 				<div class="lab-game-secondary">
-					<label class="lab-draw-checkbox"
-						><input
+					<label class="lab-draw-checkbox">
+						<input
 							type="checkbox"
 							checked={game.drawArmed}
 							disabled={!game.canAct || position.mayOfferDraw === false}
 							onchange={(event) => game.armDraw(event.currentTarget.checked)}
 						/>
-						{m.lab_game_offer_draw()}</label
-					><button
+						{m.lab_game_offer_draw()}
+					</label><button
 						type="button"
 						class="lab-text-button"
 						bind:this={resignButton}
 						disabled={!game.connected || game.pending}
-						onclick={confirmResign}>{m.lab_game_resign()}</button
+						onclick={confirmResign}
 					>
+						{m.lab_game_resign()}
+					</button>
 				</div>
 				{#if resigning}<div
 						class="lab-resign-confirm"
@@ -397,8 +411,10 @@
 								onclick={cancelResign}
 								onkeydown={(event) => {
 									if (event.key === 'Escape') cancelResign();
-								}}>{m.lab_game_keep_playing()}</button
-							><button
+								}}
+							>
+								{m.lab_game_keep_playing()}
+							</button><button
 								type="button"
 								class="lab-secondary"
 								disabled={!game.connected || game.pending}
@@ -408,8 +424,10 @@
 								onclick={() => {
 									resigning = false;
 									game.resign();
-								}}>{m.lab_game_confirm_resign()}</button
+								}}
 							>
+								{m.lab_game_confirm_resign()}
+							</button>
 						</div>
 					</div>{/if}
 			{/if}

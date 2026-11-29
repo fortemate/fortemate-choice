@@ -228,8 +228,9 @@
 	<header class="lab-header">
 		<button class="lab-brand" type="button" onclick={home} disabled={session?.pending}>
 			<img src="/favicon.svg" alt="" width="34" height="34" />
-			<span>{m.laboratory_brand()}<span class="lab-brand-sub">{m.laboratory_wordmark()}</span></span
-			>
+			<span>
+				{m.laboratory_brand()}<span class="lab-brand-sub">{m.laboratory_wordmark()}</span>
+			</span>
 		</button>
 		<span class="lab-experiment">{m.laboratory_experiment()}</span>
 		<div class="lab-header-controls">
@@ -239,19 +240,20 @@
 				aria-expanded={rulesOpen}
 				aria-controls="lab-rules"
 				onclick={() => (rulesOpen = !rulesOpen)}
-				>{m.laboratory_how_to_play()} <span aria-hidden="true">↗</span></button
 			>
-			<label class="lab-appearance"
-				><span class="lab-sr">{m.laboratory_appearance()}</span>
+				{m.laboratory_how_to_play()} <span aria-hidden="true">↗</span>
+			</button>
+			<label class="lab-appearance">
+				<span class="lab-sr">{m.laboratory_appearance()}</span>
 				<select
 					aria-label={m.laboratory_appearance()}
 					value={appearance}
 					onchange={(event) =>
 						appearanceController?.setPreference(event.currentTarget.value as AppearancePreference)}
 				>
-					<option value="light">{m.laboratory_light()}</option><option value="dark"
-						>{m.laboratory_dark()}</option
-					><option value="system">{m.laboratory_system()}</option>
+					<option value="light">{m.laboratory_light()}</option><option value="dark">
+						{m.laboratory_dark()}
+					</option><option value="system">{m.laboratory_system()}</option>
 				</select>
 			</label>
 		</div>
@@ -261,9 +263,9 @@
 				<h2 id="lab-rules-title">{m.laboratory_rules_title()}</h2>
 				<p>{m.laboratory_rules()}</p>
 			</div>
-			<button type="button" class="lab-text-button" onclick={() => (rulesOpen = false)}
-				>{m.laboratory_close_rules()}</button
-			>
+			<button type="button" class="lab-text-button" onclick={() => (rulesOpen = false)}>
+				{m.laboratory_close_rules()}
+			</button>
 		</section>{/if}
 
 	<main id="lab-content">
@@ -278,14 +280,18 @@
 					<div class="lab-art" aria-hidden="true">
 						<div class="lab-art-pair">
 							<span class="lab-die"><img src="/pieces/cburnett/wP.svg" alt="" /></span><span
-								class="lab-die"><img src="/pieces/cburnett/wB.svg" alt="" /></span
+								class="lab-die"
 							>
+								<img src="/pieces/cburnett/wB.svg" alt="" />
+							</span>
 						</div>
 						<span class="lab-art-arrow">→</span>
 						<div class="lab-art-pair">
 							<span class="lab-die"><img src="/pieces/cburnett/wP.svg" alt="" /></span><span
-								class="lab-die"><img src="/pieces/cburnett/wR.svg" alt="" /></span
+								class="lab-die"
 							>
+								<img src="/pieces/cburnett/wR.svg" alt="" />
+							</span>
 						</div>
 					</div>
 				</section>
@@ -311,11 +317,14 @@
 									type="button"
 									aria-pressed={selectedTime === index}
 									onclick={() => (selectedTime = index)}
-									>{timeLabel(presetControl(index))}{#if selectedTime === index}<span
+								>
+									{timeLabel(presetControl(index))}{#if selectedTime === index}<span
 											class="lab-option-check"
-											aria-hidden="true">✓</span
-										>{/if}</button
-								>{/each}
+											aria-hidden="true"
+										>
+											✓
+										</span>{/if}
+								</button>{/each}
 						</div>
 						<p class="lab-hint">
 							{presets[selectedTime].minutes
@@ -334,14 +343,17 @@
 									class="lab-option lab-color-option"
 									aria-pressed={selectedColor === color}
 									onclick={() => (selectedColor = color)}
-									>{#if color === 'random'}<span aria-hidden="true">⇄</span>{:else}<img
+								>
+									{#if color === 'random'}<span aria-hidden="true">⇄</span>{:else}<img
 											src={`/pieces/cburnett/${color === 'White' ? 'w' : 'b'}K.svg`}
 											alt=""
 										/>{/if}{colorName(color)}{#if selectedColor === color}<span
 											class="lab-option-check"
-											aria-hidden="true">✓</span
-										>{/if}</button
-								>{/each}
+											aria-hidden="true"
+										>
+											✓
+										</span>{/if}
+								</button>{/each}
 						</div>
 					</fieldset>
 					{#if displayError}<div class="lab-alert" role="alert">
@@ -349,11 +361,13 @@
 							<p>{errorBody(displayError)}</p>
 						</div>{/if}
 					<div>
-						<button class="lab-primary" type="submit" disabled={session.pending}
-							>{session.pending ? m.laboratory_creating() : m.laboratory_create()}<span
-								aria-hidden="true">→</span
-							></button
-						>
+						<button class="lab-primary" type="submit" disabled={session.pending}>
+							{session.pending ? m.laboratory_creating() : m.laboratory_create()}<span
+								aria-hidden="true"
+							>
+								→
+							</span>
+						</button>
 						<p class="lab-under-button">{m.laboratory_private()}</p>
 					</div>
 				</form>
@@ -368,14 +382,18 @@
 					{#if displayError === 'occupied' && session?.boardUrl}<a
 							class="lab-primary"
 							href={session.boardUrl}
-							onclick={openBoard}>{m.laboratory_return_board()} <span aria-hidden="true">→</span></a
-						>{:else if displayError === 'connection'}<button
+							onclick={openBoard}
+						>
+							{m.laboratory_return_board()} <span aria-hidden="true">→</span>
+						</a>{:else if displayError === 'connection'}<button
 							class="lab-primary"
 							type="button"
-							onclick={() => session?.retry()}>{m.laboratory_retry()}</button
-						>{/if}<button class="lab-secondary" type="button" onclick={home}
-						>{m.laboratory_start_another()}</button
-					>
+							onclick={() => session?.retry()}
+						>
+							{m.laboratory_retry()}
+						</button>{/if}<button class="lab-secondary" type="button" onclick={home}>
+						{m.laboratory_start_another()}
+					</button>
 				</div>
 			</section>
 		{:else if !session || session.loading || !session.state}
@@ -384,9 +402,9 @@
 			{#if displayError === 'connection'}<div class="lab-alert lab-connection-alert" role="status">
 					<strong>{m.laboratory_reconnecting()}</strong>
 					<p>{m.laboratory_connection_body()}</p>
-					<button type="button" class="lab-text-button" onclick={() => session?.retry()}
-						>{m.laboratory_retry()}</button
-					>
+					<button type="button" class="lab-text-button" onclick={() => session?.retry()}>
+						{m.laboratory_retry()}
+					</button>
 				</div>{/if}
 			{#if session.route.kind === 'invite'}
 				<div class="lab-invite-layout">
@@ -410,13 +428,13 @@
 									class="lab-primary"
 									onclick={copyInvitation}
 									disabled={copyPending}
-									>{copyPending
+								>
+									{copyPending
 										? m.laboratory_copying()
 										: copied
 											? m.laboratory_copied()
-											: m.laboratory_copy()}<span aria-hidden="true">{copied ? '✓' : '↗'}</span
-									></button
-								>
+											: m.laboratory_copy()}<span aria-hidden="true">{copied ? '✓' : '↗'}</span>
+								</button>
 								<p class="lab-hint">
 									{m.laboratory_seat_assignment({
 										mine: colorName(currentSeat),
@@ -426,27 +444,31 @@
 								{#if shareAvailable}<button
 										class="lab-text-button"
 										type="button"
-										onclick={shareInvitation}>{m.laboratory_share()}</button
-									>{/if}
+										onclick={shareInvitation}
+									>
+										{m.laboratory_share()}
+									</button>{/if}
 							</div>
-							<a class="lab-open-board" href={session.boardUrl!} onclick={openBoard}
-								>{m.laboratory_open_board()} <span aria-hidden="true">→</span></a
-							>
+							<a class="lab-open-board" href={session.boardUrl!} onclick={openBoard}>
+								{m.laboratory_open_board()} <span aria-hidden="true">→</span>
+							</a>
 						{:else}<p class="lab-eyebrow">{m.laboratory_invitation()}</p>
 							<h1 class="lab-page-title" bind:this={heading} tabindex="-1">
 								{m.laboratory_join_title()}
 							</h1>
 							<p class="lab-lead">{m.laboratory_join_lead()}</p>
 							<div class="lab-agreed">
-								<span>{m.laboratory_agreed_settings()}</span><strong
-									>{m.laboratory_revision()}</strong
-								><span>{timeLabel(session.state.timeControl)} · {colorName(currentSeat)}</span>
+								<span>{m.laboratory_agreed_settings()}</span><strong>
+									{m.laboratory_revision()}
+								</strong><span>
+									{timeLabel(session.state.timeControl)} · {colorName(currentSeat)}
+								</span>
 							</div>
-							<button class="lab-primary" type="button" onclick={join}
-								>{m.laboratory_join_as({ color: colorName(currentSeat) })}<span aria-hidden="true"
-									>→</span
-								></button
-							>{/if}
+							<button class="lab-primary" type="button" onclick={join}>
+								{m.laboratory_join_as({ color: colorName(currentSeat) })}<span aria-hidden="true">
+									→
+								</span>
+							</button>{/if}
 						{#if !session.persisted && session.boardUrl}<div class="lab-storage-note">
 								<p>{m.laboratory_keep_link()}</p>
 								<a href={session.boardUrl}>{m.laboratory_private_board_link()}</a>
@@ -455,12 +477,9 @@
 					<aside class="lab-waiting-panel">
 						<h2>{m.laboratory_at_table()}</h2>
 						{#each [currentSeat, otherSeat] as seat, index (seat)}<div class="lab-seat-row">
-								<span class="lab-seat-avatar"
-									><img
-										src={`/pieces/cburnett/${seat === 'White' ? 'w' : 'b'}P.svg`}
-										alt=""
-									/></span
-								>
+								<span class="lab-seat-avatar">
+									<img src={`/pieces/cburnett/${seat === 'White' ? 'w' : 'b'}P.svg`} alt="" />
+								</span>
 								<div>
 									<p class="lab-seat-name">
 										{index === 0 ? m.laboratory_you() : m.laboratory_friend()} · {colorName(seat)}
@@ -475,24 +494,26 @@
 												: m.laboratory_waiting_readiness()}
 									</p>
 								</div>
-								<span class="lab-ready-check" aria-hidden="true"
-									>{(index === 0 && session.connectionStatus === 'open' && session.access) ||
+								<span class="lab-ready-check" aria-hidden="true">
+									{(index === 0 && session.connectionStatus === 'open' && session.access) ||
 									(index === 1 && session.started)
 										? '✓'
-										: '···'}</span
-								>
+										: '···'}
+								</span>
 							</div>{/each}
 						<div class="lab-settings-line">
-							<span>{m.laboratory_mode()}</span><strong
-								>{timeLabel(session.state.timeControl)}</strong
-							>
+							<span>{m.laboratory_mode()}</span><strong>
+								{timeLabel(session.state.timeControl)}
+							</strong>
 						</div>
 						<p class="lab-clock-note">{timingNote()}</p>
 						{#if session.started && session.access}<a
 								class="lab-primary"
 								href={session.boardUrl!}
-								onclick={openBoard}>{m.laboratory_open_board()} <span aria-hidden="true">→</span></a
-							>{/if}
+								onclick={openBoard}
+							>
+								{m.laboratory_open_board()} <span aria-hidden="true">→</span>
+							</a>{/if}
 					</aside>
 				</div>
 			{:else if session.started || session.ended}
@@ -511,8 +532,9 @@
 							<span
 								class="lab-clock"
 								aria-label={m.laboratory_clock_label({ color: colorName(otherSeat) })}
-								>{clock(otherSeat)}</span
 							>
+								{clock(otherSeat)}
+							</span>
 						</div>
 						<LaboratoryBoard dfen={session.state.dfen} seat={currentSeat} />
 						<div class="lab-player">
@@ -523,8 +545,9 @@
 							<span
 								class="lab-clock"
 								aria-label={m.laboratory_clock_label({ color: colorName(currentSeat) })}
-								>{clock(currentSeat)}</span
 							>
+								{clock(currentSeat)}
+							</span>
 						</div>
 					</section>
 					<section class="lab-board-status">
@@ -538,9 +561,9 @@
 						</h1>
 						<p class="lab-lead">{boardNote()}</p>
 						<div class="lab-settings-line">
-							<span>{m.laboratory_mode()}</span><strong
-								>{timeLabel(session.state.timeControl)}</strong
-							>
+							<span>{m.laboratory_mode()}</span><strong>
+								{timeLabel(session.state.timeControl)}
+							</strong>
 						</div>
 						<p class="lab-clock-note">{timingNote()}</p>
 						{#if session.invitationUrl}<div class="lab-link-box">
@@ -555,10 +578,11 @@
 									class="lab-primary"
 									onclick={copyInvitation}
 									disabled={copyPending}
-									>{copied ? m.laboratory_copied() : m.laboratory_copy()}<span aria-hidden="true"
-										>{copied ? '✓' : '↗'}</span
-									></button
 								>
+									{copied ? m.laboratory_copied() : m.laboratory_copy()}<span aria-hidden="true">
+										{copied ? '✓' : '↗'}
+									</span>
+								</button>
 							</div>{/if}
 					</section>
 				</div>
