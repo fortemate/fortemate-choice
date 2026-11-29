@@ -18,6 +18,7 @@ import { runBrowserAcceptance } from '../laboratory-acceptance/browser.mjs';
 import { verifyTranscript } from '../laboratory-acceptance/oracle.mjs';
 import { qualification } from '../laboratory-acceptance/lifecycle.mjs';
 import { incompleteFixture } from '../laboratory-pilot/fixtures.mjs';
+import { hostingArtifactFromBuild } from './artifact.mjs';
 
 const exec = promisify(execFile);
 const output = resolve(ROOT, 'test-results/hosting-preview', `run-${Date.now()}`);
@@ -39,12 +40,13 @@ const git = async (...args) => (await exec('git', args, { cwd: ROOT })).stdout.t
 const sourceStatus = () => git('status', '--porcelain', '--untracked-files=all');
 
 async function build(script) {
-	await exec('npm', ['run', script], {
+	const { stdout, stderr } = await exec('npm', ['run', script], {
 		cwd: ROOT,
 		env: { ...process.env, VITE_LAB_API_URL: API_ORIGIN, CHOICE_PREVIEW_API_URL: API_ORIGIN },
 		maxBuffer: 8 * 1024 * 1024,
 	});
 	qualification.throwIfStopped();
+	return stdout + stderr;
 }
 
 async function startPreview() {
@@ -114,9 +116,9 @@ try {
 	assert.equal(await sourceStatus(), '', 'Commit the candidate before qualification');
 	const sourceRevision = await git('rev-parse', 'HEAD');
 	await build('build');
-	await build('build:hosting');
+	const hostingBuildOutput = await build('build:hosting');
 	await build('check:hosting');
-	const hostingArtifact = resolve(ROOT, '.cloudflare/output/v0');
+	const hostingArtifact = resolve(ROOT, hostingArtifactFromBuild(hostingBuildOutput));
 	const artifactSha256 = await artifactDigest(hostingArtifact);
 	pass('clean-candidate-native-cloudflare-build-and-typecheck');
 	await env.setup();
