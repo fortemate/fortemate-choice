@@ -11,7 +11,7 @@ Adaptations are limited to the standalone package, tooling and documentation, th
 These remain compatibility identifiers:
 
 - Variant `choice-2x2d6`, revision 1; protocol and public-export version 1.
-- Dice algorithm `choice-2x2d6-hmac-sha256-v1` and rules package `0.18.2`.
+- Dice algorithm `choice-2x2d6-hmac-sha256-v1` and rules package `0.19.0`.
 - Laboratory endpoints, browser storage keys, invitation fragments, export schema and first-frame WebSocket authentication.
 
 This extraction does not fork the engine or API. The UI keeps one-click reveal of both pairs, confirmation of the selected pair, automatic submission of a complete legal turn, and light/dark/system appearance. The server remains authoritative.

@@ -520,7 +520,7 @@ try {
 	await retirementHandoff(cases.at(-1).creation.gameId);
 	const versions = {
 		node: process.version,
-		clientRules: '0.18.2',
+		clientRules: '0.19.0',
 		server: await readJson('/health'),
 		postgres: await env.sql('lab225_lab', 'SHOW server_version'),
 		postgresImage: JSON.parse(
