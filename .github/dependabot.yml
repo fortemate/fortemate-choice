@@ -4,6 +4,11 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    groups:
+      vitest:
+        patterns:
+          - vitest
+          - '@vitest/*'
     # Reconsider after the Svelte checking toolchain supports TypeScript 7.
     ignore:
       - dependency-name: typescript
