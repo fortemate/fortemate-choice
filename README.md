@@ -6,7 +6,7 @@ Roll once to reveal both pairs, choose one whole pair with a click or tap, then 
 
 ## Development
 
-Use Node.js 26.13.1 from `mise.toml`, which also provides the optional Git-hook tools. The pinned rules package `@fortemate/dicechess-engine@0.18.2` and all tooling resolve from the public npm registry. Installation requires no private package credentials.
+Use Node.js 26.13.1 from `mise.toml`, which also provides the optional Git-hook tools. The pinned rules package `@fortemate/dicechess-engine@0.19.0` and all tooling resolve from the public npm registry. Installation requires no private package credentials.
 
 ```sh
 mise trust
