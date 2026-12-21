@@ -2,13 +2,14 @@
 	/** Laboratory gameplay presents the server's stages and submits explicit immutable decisions. */
 	import { onMount, tick } from 'svelte';
 	import * as m from '#lib/paraglide/messages.js';
-	import type { LaboratoryGame } from '#lib/laboratory/game.svelte.js';
+	import { diceIn, type LaboratoryGame } from '#lib/laboratory/game.svelte.js';
 	import type { PairIndex } from '#lib/laboratory/protocol.js';
 	import type { Seat } from '#lib/live/liveTypes.js';
 	import LaboratoryPlayBoard from './LaboratoryPlayBoard.svelte';
 	import './game.css';
 	let { game }: { game: LaboratoryGame } = $props();
 	let controls = $state<HTMLElement>();
+	let source = $state<string | null>(null);
 	let board = $state<{ focusBoard(): void }>();
 	let resigning = $state(false);
 	let resignPanel = $state<HTMLDivElement>();
@@ -41,6 +42,37 @@
 	const ended = $derived(position !== null && 'Ended' in position.status);
 	const ownTurn = $derived(position?.activeSeat === game.seat);
 	const showOffers = $derived(!!turn && (turn.phase !== 'AwaitingSecondRoll' || ended));
+	const direct = $derived(!!game.branches && ownTurn);
+	const drafting = $derived(direct && game.draft.length > 0);
+	const blocked = $derived(direct && !game.branches?.some((b) => b.moves.length) && !drafting);
+	const finish = $derived(game.finishedBranch);
+	const nextPieces = $derived([
+		...new Set(
+			game.branches?.flatMap((b) =>
+				b.moves.length ? diceIn(b.dfen).map((die) => names[die]) : [],
+			),
+		),
+	]);
+	function choiceTitle() {
+		if (!direct) return ownTurn ? m.lab_game_choice() : m.lab_game_friend_turn();
+		if (drafting && game.pending) return m.lab_game_confirming();
+		if (blocked) return m.lab_game_pass_title();
+		if (!drafting) return m.lab_game_move_piece();
+		if (game.canFinish) return m.lab_game_short();
+		if (nextPieces.length === 2)
+			return m.lab_game_or({ first: nextPieces[0], second: nextPieces[1] });
+		if (nextPieces.length === 1) return m.lab_game_play_next({ piece: nextPieces[0] });
+		return m.lab_game_continue();
+	}
+	function choiceHint() {
+		if (!direct) return m.lab_game_choice_description();
+		if (drafting && game.pending) return m.lab_game_sending();
+		if (blocked) return m.lab_game_pass_hint();
+		if (!drafting) return m.lab_game_direct();
+		return game.canFinish && finish
+			? m.lab_game_short_hint({ piece: nextPieces[0], number: finish.index + 1 })
+			: m.lab_game_follow();
+	}
 	const phaseTitle = $derived(
 		turn?.phase === 'AwaitingPlayers'
 			? m.lab_game_waiting()
@@ -53,7 +85,7 @@
 						? m.lab_game_rolling_dice()
 						: m.lab_game_finish_roll()
 					: turn?.phase === 'AwaitingPairChoice'
-						? m.lab_game_choice()
+						? choiceTitle()
 						: turn?.phase === 'PlayingSelectedPair'
 							? m.lab_game_play()
 							: m.lab_game_finished(),
@@ -73,7 +105,11 @@
 		if (!ownTurn || !game.connected || game.pending || game.rollingDice) return;
 		void tick().then(() => {
 			if (phase !== focusPhase || !game.connected || game.pending || game.rollingDice) return;
-			if (focusPhase === 'PlayingSelectedPair') board?.focusBoard();
+			if (
+				focusPhase === 'PlayingSelectedPair' ||
+				(focusPhase === 'AwaitingPairChoice' && game.canMove)
+			)
+				board?.focusBoard();
 			else
 				controls?.querySelector<HTMLButtonElement>('[data-stage-action]:not(:disabled)')?.focus();
 		});
@@ -107,9 +143,9 @@
 </script>
 
 {#if position && turn}
-	<div class="lab-game-top">
-		<h1 class="lab-game-title">{ended ? m.lab_game_finished() : m.lab_game_title()}</h1>
-		<span class="lab-turn-label">
+	<div class="lab-sr">
+		<h1>{ended ? m.lab_game_finished() : m.lab_game_title()}</h1>
+		<span>
 			{ended
 				? m.lab_game_unrated()
 				: turn.phase === 'PlayingSelectedPair'
@@ -122,9 +158,14 @@
 		</div>{/if}
 	{#if game.error}<div class="lab-alert lab-game-notice" role="alert">{game.error}</div>{/if}
 	{#if game.lastPass}<p class="lab-pass-notice" role="status">{game.lastPass}</p>{/if}
-	<div class="lab-game-grid">
+	<div class="lab-game-grid" class:lab-direct={direct}>
 		<section class="lab-game-board-column" aria-label={m.lab_game_board_clocks()}>
 			<div class="lab-player">
+				<img
+					class="lab-player-mark"
+					src={otherSeat === 'White' ? '/pieces/cburnett/wK.svg' : '/pieces/cburnett/bK.svg'}
+					alt=""
+				/>
 				<div>
 					<p class="lab-seat-name">{m.lab_game_friend_color({ color: colorName(otherSeat) })}</p>
 					<p class="lab-seat-status">
@@ -147,6 +188,8 @@
 			</div>
 			<LaboratoryPlayBoard
 				dfen={game.boardDfen}
+				bind:source
+				lastMove={game.draft.at(-1)}
 				seat={game.seat}
 				moves={game.moves}
 				disabled={!game.canMove}
@@ -154,6 +197,11 @@
 				bind:this={board}
 			/>
 			<div class="lab-player">
+				<img
+					class="lab-player-mark"
+					src={game.seat === 'White' ? '/pieces/cburnett/wK.svg' : '/pieces/cburnett/bK.svg'}
+					alt=""
+				/>
 				<div>
 					<p class="lab-seat-name">{m.lab_game_you_color({ color: colorName(game.seat) })}</p>
 					<p class="lab-seat-status">
@@ -177,13 +225,13 @@
 		</section>
 		<aside class="lab-game-rail" aria-label={m.lab_game_controls()} bind:this={controls}>
 			<section class="lab-action-panel" aria-busy={game.pending}>
-				<div class="lab-action-head">
+				<div class="lab-action-head" class:lab-action-active={ownTurn && !ended}>
 					<span>
 						{ended
 							? m.lab_game_result()
 							: ownTurn
 								? m.lab_game_your_turn()
-								: m.lab_game_friend_turn()}
+								: m.lab_game_to_move({ color: colorName(otherSeat) })}
 					</span><span>
 						{game.rollingDice
 							? m.lab_game_rolling_dice()
@@ -192,7 +240,7 @@
 								: m.lab_game_two_pairs()}
 					</span>
 				</div>
-				<h2>{ended ? resultLabel() : phaseTitle}</h2>
+				<h2>{ended ? resultLabel() : !ownTurn ? m.lab_game_friend_turn() : phaseTitle}</h2>
 				{#if ended}
 					<p class="lab-action-description">
 						{m.lab_game_result_description({
@@ -221,7 +269,7 @@
 					</p>
 				{:else if turn.phase === 'AwaitingPairChoice'}
 					<p class="lab-action-description">
-						{m.lab_game_choice_description()}
+						{choiceHint()}
 						{equal ? m.lab_game_equal() : ''}
 					</p>
 				{:else if turn.phase === 'PlayingSelectedPair'}
@@ -237,17 +285,30 @@
 					>
 						{#each turn.offers as pair, index (index)}
 							{@const chosen = turn.selectedPairIndex === index}
-							{@const selectable = turn.phase === 'AwaitingPairChoice' && game.canAct}
+							{@const selectable = turn.phase === 'AwaitingPairChoice' && game.canAct && !drafting}
+							{@const branch = game.branches?.find((b) => b.index === index)}
+							{@const remaining =
+								drafting && branch?.moves.length ? diceIn(branch.dfen)[0] : undefined}
+							{@const matches =
+								direct &&
+								branch &&
+								(drafting || source) &&
+								(!source || branch.moves.some((move) => move.startsWith(source!)))}
+							{@const excluded = drafting && !branch}
 							{@const unplayable =
 								turn.phase === 'AwaitingPairChoice' &&
+								!drafting &&
+								ownTurn &&
 								game.offerPlayable(index as PairIndex) === false}
 							<button
 								type="button"
 								class="lab-pair-card"
 								class:lab-pair-chosen={chosen}
-								class:lab-pair-discarded={turn.selectedPairIndex !== null && !chosen}
+								class:lab-pair-highlight={matches}
+								class:lab-pair-discarded={(turn.selectedPairIndex !== null && !chosen) || excluded}
+								class:lab-pair-blocked={unplayable}
 								aria-label={pairLabel(index)}
-								aria-describedby={unplayable ? `lab-pair-pass-${index}` : undefined}
+								aria-describedby={`lab-pair-state-${index}`}
 								aria-pressed={chosen}
 								disabled={!selectable}
 								data-stage-action={selectable ? '' : undefined}
@@ -255,11 +316,17 @@
 							>
 								<span class="lab-pair-caption">
 									{m.lab_game_pair({ number: index + 1 })}<span aria-hidden="true">
-										{chosen ? '✓' : ''}
+										{chosen ? '✓' : matches ? '●' : ''}
 									</span>
 								</span>
 								<span class="lab-pair-dice" aria-hidden="true">
-									{#each pair as die, dieIndex (dieIndex)}<span class="lab-die">
+									{#each pair as die, dieIndex (dieIndex)}<span
+											class="lab-die"
+											class:lab-die-spent={drafting &&
+												branch &&
+												(remaining === undefined ||
+													pair.lastIndexOf(remaining as typeof die) !== dieIndex)}
+										>
 											<img
 												src={`/pieces/cburnett/${position.activeSeat === 'White' ? 'w' : 'b'}${pieceLetters[die]}.svg`}
 												alt=""
@@ -268,20 +335,22 @@
 								</span>
 								<span
 									class="lab-pair-state"
-									class:lab-pair-state-idle={turn.selectedPairIndex === null}
+									class:lab-pair-warning={unplayable}
+									id={`lab-pair-state-${index}`}
 								>
-									{chosen
-										? m.lab_game_locked()
-										: turn.selectedPairIndex !== null
-											? m.lab_game_not_selected()
-											: m.lab_game_whole()}
+									{#if unplayable}{m.lab_game_no_moves()}
+									{:else if chosen}{m.lab_game_locked()}
+									{:else if turn.selectedPairIndex !== null}{m.lab_game_not_selected()}
+									{:else if !ownTurn || ended}{m.lab_game_and({
+											first: names[pair[0]],
+											second: names[pair[1]],
+										})}
+									{:else if excluded}{m.lab_game_excluded()}
+									{:else if remaining}{m.lab_game_next({ piece: names[remaining] })}
+									{:else if drafting}{m.lab_game_ready()}
+									{:else if matches}{m.lab_game_matches()}
+									{:else}{m.lab_game_whole()}{/if}
 								</span>
-								{#if unplayable}<span
-										id={`lab-pair-pass-${index}`}
-										class="lab-pair-state lab-pair-warning"
-									>
-										{m.lab_game_no_moves()}
-									</span>{/if}
 							</button>
 						{/each}
 						{#if turn.offers.length === 1}<div
@@ -318,7 +387,43 @@
 						{game.rollingDice ? m.lab_game_rolling_dice() : m.lab_game_finish_roll()}
 						<span aria-hidden="true">↗</span>
 					</button>{/if}
-				{#if turn.phase === 'AwaitingPairChoice' && game.pending}
+				{#if drafting}
+					<div class="lab-direct-draft">
+						<span>
+							{game.draft.map((move) => move.slice(0, 2) + '–' + move.slice(2)).join(' · ')}
+						</span>
+						{#if game.pending}
+							<span role="status">{m.lab_game_confirming()}</span>
+						{:else}
+							<button
+								type="button"
+								class="lab-text-button lab-undo"
+								disabled={!game.canMove}
+								onclick={async () => {
+									game.undoMove();
+									await tick();
+									board?.focusBoard();
+								}}
+							>
+								<span aria-hidden="true">↶</span>
+								{m.lab_game_undo()}
+							</button>
+							{#if game.canFinish && finish}
+								<button
+									type="button"
+									class="lab-primary lab-finish"
+									onclick={() => game.finishTurn()}
+									aria-describedby="finish-hint"
+								>
+									{m.lab_game_finish()}
+								</button>
+								<span class="lab-sr" id="finish-hint">
+									{m.lab_game_finish_pair({ number: finish.index + 1 })}
+								</span>
+							{/if}
+						{/if}
+					</div>
+				{:else if turn.phase === 'AwaitingPairChoice' && game.pending}
 					<p class="lab-choice-status" role="status">{m.lab_game_choosing()}</p>
 				{/if}
 				{#if turn.phase === 'PlayingSelectedPair'}

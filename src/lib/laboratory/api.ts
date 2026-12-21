@@ -152,7 +152,13 @@ export function parseLabState(value: unknown, rulesVersion: string): PublicState
 		!validIdentity(value.variant) ||
 		value.protocolVersion !== 1 ||
 		!validProvenance(value.provenance, rulesVersion) ||
-		!validTurn(value.turn)
+		!validTurn(value.turn) ||
+		(value.offerTrees !== undefined &&
+			(value.turn.phase !== 'AwaitingPairChoice' ||
+				!Array.isArray(value.offerTrees) ||
+				value.offerTrees.length !== 2 ||
+				!validMoveTree(value.offerTrees[0]) ||
+				!validMoveTree(value.offerTrees[1])))
 	) {
 		throw new LaboratoryError('incompatible');
 	}

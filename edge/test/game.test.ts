@@ -12,21 +12,115 @@ import {
 } from '../game.ts';
 import type { Action, DicePair } from '../../src/lib/laboratory/protocol';
 
-function sample(pair: DicePair) {
+function sample(pair: DicePair, other: DicePair = [1, 1]) {
 	const g = newGame({ Fischer: { initialSeconds: 60, incrementSeconds: 3 } }, 0);
 	g.seeds = { White: 'a'.repeat(32), Black: 'b'.repeat(32) };
 	startTurn(g, 0);
-	g.hidden = [pair, [1, 1]];
+	g.hidden = [pair, other];
 	return g;
 }
 function step(g: Game, action: Action, now: number) {
 	return play(g, g.active, { expectedVersion: g.version, commandId: 'unit', action }, now);
 }
-function choose(g: Game) {
+function reveal(g: Game) {
 	step(g, { RollFirst: {} }, 1000);
 	step(g, { RollSecond: {} }, 2000);
+}
+function choose(g: Game) {
+	reveal(g);
 	return step(g, { ChoosePair: { pairIndex: 0 } }, 3000);
 }
+
+test('only the choice phase exposes both legal trees, including a blocked offer', () => {
+	const g = sample([5, 5], [1, 5]);
+	expect(state(g, 0).lab.offerTrees).toBeUndefined();
+	step(g, { RollFirst: {} }, 1000);
+	expect(state(g, 1000).lab.offerTrees).toBeUndefined();
+	step(g, { RollSecond: {} }, 2000);
+	const both = state(g, 2000);
+	expect(both.legalMoves).toBeNull();
+	expect(both.lab.offerTrees?.[0]).toEqual({});
+	expect(both.lab.offerTrees?.[1].e2e4).toHaveProperty('d1h5');
+	step(g, { ChoosePair: { pairIndex: 1 } }, 3000);
+	const selected = state(g, 3000);
+	expect(selected.lab.offerTrees).toBeUndefined();
+	expect(selected.legalMoves).toEqual(both.lab.offerTrees?.[1]);
+});
+
+test('the continuation selects the whole offer and credits the clock and draw exactly once', () => {
+	for (const [pairIndex, second] of [
+		[0, 'd1h5'],
+		[1, 'f1b5'],
+	] as const) {
+		const g = sample([1, 5], [1, 3]);
+		reveal(g);
+		const offers = g.turn.offers;
+		const trees = state(g, 2000).lab.offerTrees;
+		expect(trees?.[pairIndex].e2e4).toHaveProperty(second);
+		expect(trees?.[1 - pairIndex].e2e4).not.toHaveProperty(second);
+		const moves = ['e2e4', second] as const;
+		const action = { SubmitChoiceTurn: { pairIndex, moves, offerDraw: true } };
+		expect(step(g, action, 5000)).toEqual({
+			turnNumber: 0,
+			activeColor: 'w',
+			offers,
+			selectedPairIndex: pairIndex,
+			dice: offers[pairIndex],
+			moves,
+			fenAfter: g.dfen,
+		});
+		expect(g.ply).toBe(1);
+		expect(g.active).toBe('Black');
+		expect(g.clocks).toEqual({ white: 58000, black: 60000 });
+		expect(state(g, 5000).lab.offerTrees).toBeUndefined();
+		expect(g.pending).toBe(true);
+		expect(step(g, { RollFirst: {} }, 6000)).toBe('WrongStage');
+	}
+});
+
+test('a move from each of two disjoint offers cannot form a new pair', () => {
+	const g = sample([1, 5], [2, 4]);
+	reveal(g);
+	const before = structuredClone(g);
+	for (const pairIndex of [0, 1] as const) {
+		const action = { SubmitChoiceTurn: { pairIndex, moves: ['e2e4', 'g1f3'] } } as const;
+		expect(step(g, action, 3000)).toBe('InvalidCommand');
+		expect(g).toEqual(before);
+	}
+});
+
+test('incomplete and mismatched paths cannot lock in a pair or consume a draw offer', () => {
+	const g = sample([1, 5], [1, 3]);
+	g.armed.White = true;
+	reveal(g);
+	const before = structuredClone(g);
+	for (const moves of [['e2e4'], ['e2e4', 'f1b5']] as const) {
+		expect(step(g, { SubmitChoiceTurn: { pairIndex: 0, moves } }, 3000)).toBe('InvalidCommand');
+		expect(g).toEqual(before);
+	}
+	expect(
+		step(g, { SubmitChoiceTurn: { pairIndex: 1, moves: ['e2e4', 'f1b5'] } }, 4000),
+	).toMatchObject({ selectedPairIndex: 1 });
+	expect(g.pending).toBe(true);
+	expect(g.armed.White).toBe(false);
+});
+
+test('the same knight move can finish one offer while requiring the rook for the other', () => {
+	const g = sample([2, 3], [2, 4]);
+	const action = { SubmitChoiceTurn: { pairIndex: 0, moves: ['g1f3'] } } as const;
+	expect(step(g, action, 500)).toBe('WrongStage');
+	reveal(g);
+	const trees = state(g, 2000).lab.offerTrees;
+	expect(trees?.[0].g1f3).toEqual({});
+	expect(trees?.[1].g1f3).toEqual({ h1g1: {} });
+	const locked = structuredClone(g);
+	step(locked, { ChoosePair: { pairIndex: 1 } }, 3000);
+	expect(step(locked, action, 4000)).toBe('WrongStage');
+	expect(step(g, { SubmitChoiceTurn: { pairIndex: 1, moves: ['g1f3'] } }, 3000)).toBe(
+		'InvalidCommand',
+	);
+	expect(step(g, action, 4000)).toMatchObject({ selectedPairIndex: 0, moves: ['g1f3'] });
+});
 
 test('a blocked choice passes once, credits Fischer once and gates a pending draw', () => {
 	const g = sample([5, 5]);
@@ -131,6 +225,24 @@ test('commands accept one or two moves and normalize optional draw intent', () =
 		{ action: { RollFirst: { extra: 0 } } },
 	])
 		expect(parseCommand({ ...command, ...change })).toBe('InvalidCommand');
+});
+
+test('board-first commands require an exact pair index and a nonempty UCI path', () => {
+	const envelope = { commandId: 'board_1', expectedVersion: 3 };
+	const submit = (value: unknown) =>
+		parseCommand({ ...envelope, action: { SubmitChoiceTurn: value } });
+	const turn = { pairIndex: 1, moves: ['e2e4', 'f1b5'], offerDraw: true };
+	expect(submit(turn)).toEqual({ ...envelope, action: { SubmitChoiceTurn: turn } });
+	expect(submit({ pairIndex: 0, moves: ['a7a8q'] })).toEqual({
+		...envelope,
+		action: { SubmitChoiceTurn: { pairIndex: 0, moves: ['a7a8q'], offerDraw: false } },
+	});
+	for (const pairIndex of [-1, 2, '0', null])
+		expect(submit({ ...turn, pairIndex })).toBe('InvalidPairIndex');
+	for (const moves of [[], ['e2e4', 'f1b5', 'b5a4'], ['e2e9'], [1], null])
+		expect(submit({ ...turn, moves })).toBe('InvalidCommand');
+	expect(submit({ ...turn, offerDraw: 1 })).toBe('InvalidCommand');
+	expect(submit({ ...turn, extra: true })).toBe('InvalidCommand');
 });
 
 test('rejected rolls cannot reveal dice or mutate a waiting or active game', () => {

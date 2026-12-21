@@ -1,6 +1,7 @@
+import { DiceChess } from '@fortemate/dicechess-engine';
 import { expect, test, type Page } from '@playwright/test';
 import type { LaboratoryGameState } from '../../src/lib/laboratory/api';
-import type { Action } from '../../src/lib/laboratory/protocol';
+import type { Action, DicePair } from '../../src/lib/laboratory/protocol';
 
 test.use({ hasTouch: true });
 
@@ -220,6 +221,18 @@ async function installMocks(page: Page, fixture = createFixture()) {
 					state.dfen = `${STANDARD_DFEN} PN`;
 					state.dicePending = true;
 					state.legalMoves = { e2e4: { b1c3: {} } };
+				} else if ('SubmitChoiceTurn' in action && state.lab.turn.phase === 'AwaitingPairChoice') {
+					const { pairIndex, moves } = action.SubmitChoiceTurn;
+					const fen = DiceChess.applyTurn(
+						offerDfen(state.lab.turn.offers[pairIndex]),
+						moves,
+						choiceRules,
+					);
+					if (!fen) return;
+					state.dfen = fen;
+					state.activeSeat = 'Black';
+					delete state.lab.offerTrees;
+					state.lab.turn = { phase: 'AwaitingFirstRoll', offers: [], selectedPairIndex: null };
 				} else if ('SubmitTurn' in action && action.SubmitTurn.moves.join() === 'e2e4,b1c3') {
 					state.dfen = 'rnbqkbnr/pppppppp/8/8/4P3/2N5/PPPP1PPP/R1BQKBNR b KQkq - 0 1';
 					state.activeSeat = 'Black';
@@ -516,4 +529,117 @@ for (const key of ['Enter', 'Space']) {
 		await expect(page.getByRole('grid')).toHaveAttribute('aria-disabled', 'false');
 		expect(fixture.pageErrors).toEqual([]);
 	});
+}
+
+const choiceRules = { rollPolicy: 'choice-2x2d6' } as const;
+const offerDfen = (pair: DicePair) =>
+	STANDARD_DFEN + ' ' + pair.map((d) => 'PNBRQK'[d - 1]).join('');
+
+async function startChoice(page: Page, offers: [DicePair, DicePair]) {
+	const fixture = await installMocks(page);
+	await page.goto('/');
+	await createGame(page);
+	await page.getByRole('link', { name: 'Open my board' }).click();
+	const { state } = fixture.records.get(fixture.latestGameId)!;
+	state.version++;
+	state.lab.turn = { phase: 'AwaitingPairChoice', offers, selectedPairIndex: null };
+	const tree = (pair: DicePair) => DiceChess.getLegalTurnTree(offerDfen(pair), choiceRules);
+	state.lab.offerTrees = [tree(offers[0]), tree(offers[1])];
+	await page.reload();
+	await expect(page.getByRole('grid')).toHaveAttribute('aria-disabled', 'false');
+	return {
+		cell: (s: string) => page.getByRole('gridcell', { name: new RegExp('^' + s + ',') }),
+		commands: () => fixture.socketFrames.filter((f) => 'LabCommand' in f),
+		state,
+	};
+}
+
+test('plays either continuation of a shared pawn without locking a pair', async ({
+	page,
+}, testInfo) => {
+	await page.setViewportSize({ width: 1280, height: 840 });
+	const { cell, commands, state } = await startChoice(page, [
+		[1, 5],
+		[1, 3],
+	]);
+	await expect(cell('e2')).toHaveClass(/lab-square-movable/);
+	await page.screenshot({ path: testInfo.outputPath('choice-open.png') });
+	await cell('c2').click();
+	await expect(page.locator('.lab-pair-highlight')).toHaveCount(1);
+	await cell('e2').click();
+	await expect(page.locator('.lab-pair-highlight')).toHaveCount(2);
+	await cell('e4').click();
+	await expect(cell('d1')).toHaveClass(/lab-square-movable/);
+	await expect(cell('f1')).toHaveClass(/lab-square-movable/);
+	await expect(page.getByRole('button', { name: 'Finish turn' })).toHaveCount(0);
+	await expect(page.locator('.lab-die-spent')).toHaveCount(2);
+	await page.screenshot({ path: testInfo.outputPath('choice-continuations.png') });
+	await page.setViewportSize({ width: 390, height: 844 });
+	await page.getByRole('button', { name: 'Undo' }).tap();
+	await expect(cell('e2')).toHaveAccessibleName('e2, White pawn');
+	await cell('e2').tap();
+	await cell('e4').tap();
+	await cell('f1').tap();
+	await expect(page.locator('.lab-pair-highlight')).toHaveCount(1);
+	await page.screenshot({ path: testInfo.outputPath('choice-bishop-mobile.png') });
+	expect(commands()).toHaveLength(0);
+	await cell('e2').tap();
+	await expect.poll(() => state.activeSeat).toBe('Black');
+	expect(commands()).toHaveLength(1);
+	expect(commands()[0]).toMatchObject({
+		LabCommand: { action: { SubmitChoiceTurn: { pairIndex: 1, moves: ['e2e4', 'f1e2'] } } },
+	});
+});
+
+for (const short of [true, false]) {
+	test(
+		'offers a choice between stopping and continuing with a rook (' +
+			(short ? 'short' : 'long') +
+			')',
+		async ({ page }, testInfo) => {
+			await page.setViewportSize({ width: 320, height: 740 });
+			await page.emulateMedia({ colorScheme: 'dark' });
+			const { cell, commands, state } = await startChoice(page, [
+				[2, 3],
+				[2, 4],
+			]);
+			await cell('g1').tap();
+			await cell('f3').tap();
+			const finish = page.getByRole('button', { name: 'Finish turn' });
+			await expect(finish).toBeEnabled();
+			await expect(finish).toBeInViewport({ ratio: 1 });
+			await expectNoHorizontalOverflow(page);
+			expect(commands()).toHaveLength(0);
+			if (short) {
+				await page.screenshot({ path: testInfo.outputPath('choice-finish-mobile.png') });
+				await finish.tap();
+			} else {
+				for (const [width, height] of [
+					[375, 667],
+					[844, 390],
+				]) {
+					await page.setViewportSize({ width, height });
+					await expectNoHorizontalOverflow(page);
+					await expect(page.getByRole('grid')).toBeInViewport({ ratio: 1 });
+					await expect(page.locator('.lab-clock-active')).toBeInViewport({ ratio: 1 });
+					await expect(finish).toBeInViewport({ ratio: 1 });
+					await page.screenshot({ path: testInfo.outputPath('choice-finish-' + width + '.png') });
+				}
+				await cell('h1').tap();
+				await cell('g1').tap();
+			}
+			await expect.poll(() => state.activeSeat).toBe('Black');
+			expect(commands()).toHaveLength(1);
+			expect(commands()[0]).toMatchObject({
+				LabCommand: {
+					action: {
+						SubmitChoiceTurn: {
+							pairIndex: short ? 0 : 1,
+							moves: short ? ['g1f3'] : ['g1f3', 'h1g1'],
+						},
+					},
+				},
+			});
+		},
+	);
 }

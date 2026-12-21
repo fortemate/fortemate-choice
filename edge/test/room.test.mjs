@@ -107,6 +107,16 @@ async function reject(client, frame, code) {
 	assert.equal(refusal.code, code);
 }
 
+function firstPath(tree) {
+	const moves = [];
+	while (Object.keys(tree).length) {
+		const [move, next] = Object.entries(tree)[0];
+		moves.push(move);
+		tree = next;
+	}
+	return moves;
+}
+
 test(
 	'no state or commands before authentication, no cross-room capabilities',
 	{ timeout: 15000 },
@@ -194,13 +204,7 @@ test(
 				'InvalidCommand',
 			);
 			assert.equal((await room.read()).version, selected.version);
-			let { legalMoves } = await room.read('/moves');
-			const moves = [];
-			while (Object.keys(legalMoves).length) {
-				const [move, next] = Object.entries(legalMoves)[0];
-				moves.push(move);
-				legalMoves = next;
-			}
+			const moves = firstPath((await room.read('/moves')).legalMoves);
 			assert.ok(moves.length === 1 || moves.length === 2);
 			await apply(room, resumed, command(selected.version, { SubmitTurn: { moves } }));
 		}
@@ -216,6 +220,72 @@ test(
 			assert.equal(state.status.Ended.over.termination, 'Resign');
 			assert.equal(state.status.Ended.over.result.Win.side, 'White');
 		});
+	},
+);
+
+test(
+	'a board-first submission persists once across stale commands and retries',
+	{ timeout: 25000 },
+	async (t) => {
+		const room = await create();
+		const players = {
+			White: await join(t, room, 'White', crypto.randomUUID(), crypto.randomUUID()),
+			Black: await join(t, room, 'Black', crypto.randomUUID(), crypto.randomUUID()),
+		};
+		let start = await t.waitFor(async () => {
+			const state = await room.read();
+			assert.equal(state.lab.turn.phase, 'AwaitingFirstRoll');
+			return state;
+		});
+
+		// Real rooms use fresh dice. Pass only if neither offer is playable.
+		for (;;) {
+			const client = players[start.activeSeat];
+			const first = await apply(room, client, command(start.version, { RollFirst: {} }));
+			assert.equal(first.lab.offerTrees, undefined);
+			const both = await apply(room, client, command(first.version, { RollSecond: {} }));
+			const { offerTrees, turn } = both.lab;
+			assert.equal(offerTrees.length, 2);
+			const pairIndex = offerTrees.findIndex((tree) => Object.keys(tree).length > 0);
+			if (pairIndex === -1) {
+				start = await apply(room, client, command(both.version, { ChoosePair: { pairIndex: 0 } }));
+				continue;
+			}
+
+			const moves = firstPath(offerTrees[pairIndex]);
+			const action = { SubmitChoiceTurn: { pairIndex, moves, offerDraw: true } };
+			const before = (await room.read('/transcript')).turns;
+			await reject(client, command(first.version, action), 'StaleVersion');
+			await reject(
+				client,
+				command(both.version, { SubmitChoiceTurn: { pairIndex, moves: ['a1a8'] } }),
+				'InvalidCommand',
+			);
+			assert.deepEqual(await room.read(), both);
+			const frame = command(both.version, action);
+			const next = await apply(room, client, frame);
+			assert.equal(next.version, both.version + 1);
+			assert.notEqual(next.activeSeat, start.activeSeat);
+			assert.equal(next.lab.offerTrees, undefined);
+			assert.equal(next.drawOffer.pending, true);
+
+			assert.deepEqual(await apply(room, client, frame), next);
+			await reject(client, command(both.version, action), 'StaleVersion');
+			const { turns } = await room.read('/transcript');
+			assert.deepEqual(turns, [
+				...before,
+				{
+					turnNumber: before.length,
+					activeColor: start.activeSeat === 'White' ? 'w' : 'b',
+					offers: turn.offers,
+					selectedPairIndex: pairIndex,
+					dice: turn.offers[pairIndex],
+					moves,
+					fenAfter: next.dfen,
+				},
+			]);
+			break;
+		}
 	},
 );
 

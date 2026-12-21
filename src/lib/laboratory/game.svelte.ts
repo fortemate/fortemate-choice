@@ -1,18 +1,33 @@
 /**
- * Server-authoritative laboratory interaction. A draft follows only the accepted pair's legal
- * prefix tree; the rules-only engine renders that draft (including castling and promotion).
+ * A board draft follows the server's prefix trees independently. A completed path selects one
+ * whole pair. Older rooms and explicitly locked pairs still use the single-tree protocol.
  * Every laboratory mutation has a fresh id and expected version. Reconnection restores server
- * state without replaying a roll, choice or completed turn. Legal-tree leaves submit immediately;
- * incomplete drafts stay local. History presentation never feeds live decisions.
+ * state without replaying a roll, choice or completed turn. Auto-submit only when no matching
+ * branch has a continuation. History presentation never feeds live decisions.
  */
+import { SvelteSet } from 'svelte/reactivity';
 import { DiceChess } from '@fortemate/dicechess-engine/rules';
 import type { ClientCommand, Seat } from '../live/liveTypes';
 import type { MoveTree } from '../moveTreeWalker';
 import type { LaboratoryApi, LaboratoryGameState } from './api';
 import { isRecord, validMoveTree } from './api';
-import type { Action, CommandFrame, PairIndex } from './protocol';
+import { DIE_LETTERS, pairDfen, type Action, type CommandFrame, type PairIndex } from './protocol';
 
-export const DIE_LETTERS = 'PNBRQK';
+export { DIE_LETTERS };
+type Branch = { index: PairIndex; moves: string[]; dfen: string };
+
+function afterMove(dfen: string, move: string) {
+	return DiceChess.applyMove(dfen, move.slice(0, 2), move.slice(2, 4), move[4]);
+}
+
+export function diceIn(dfen: string): number[] {
+	return (dfen.split(/\s+/)[6] ?? '')
+		.toUpperCase()
+		.split('')
+		.map((letter) => DIE_LETTERS.indexOf(letter) + 1)
+		.filter((die) => die > 0);
+}
+
 type Send = (command: CommandFrame | ClientCommand) => boolean;
 type RollIntent = { gameId: string; seat: Seat; version: number; first: boolean };
 
@@ -52,25 +67,38 @@ export class LaboratoryGame {
 	get rollingDice(): boolean {
 		return this.rollIntent !== null;
 	}
+	// Keep leaves alongside continuations. A single merged tree would lose the right to stop.
+	readonly branches = $derived.by((): Branch[] | null => {
+		const state = this.state;
+		if (!state || state.lab.turn.phase !== 'AwaitingPairChoice' || !state.lab.offerTrees)
+			return null;
+		const branches: Branch[] = [];
+		for (const index of [0, 1] as const) {
+			let node: MoveTree | undefined = state.lab.offerTrees[index];
+			for (const move of this.draft) node = node?.[move];
+			if (!node) continue;
+			let dfen = pairDfen(state.dfen, state.lab.turn.offers[index], state.activeSeat === 'Black');
+			for (const move of this.draft) dfen = afterMove(dfen, move) ?? dfen;
+			branches.push({ index, moves: Object.keys(node), dfen });
+		}
+		return branches;
+	});
+	private readonly choiceMoves = $derived([
+		...new SvelteSet(this.branches?.flatMap((branch) => branch.moves)),
+	]);
 	get canMove(): boolean {
-		return (
-			this.canAct && this.state?.lab.turn.phase === 'PlayingSelectedPair' && this.tree !== null
-		);
+		if (!this.canAct || this.state?.drawOffer?.pending) return false;
+		if (this.branches) return this.choiceMoves.length > 0;
+		return this.state?.lab.turn.phase === 'PlayingSelectedPair' && this.tree !== null;
 	}
 	get boardDfen(): string {
+		if (this.draft.length && this.branches?.length) return this.branches[0].dfen;
 		let position = this.state?.dfen ?? '';
-		for (const move of this.draft) {
-			position =
-				DiceChess.applyMove(position, move.slice(0, 2), move.slice(2, 4), move[4]) ?? position;
-		}
+		for (const move of this.draft) position = afterMove(position, move) ?? position;
 		return position;
 	}
 	get remainingDice(): number[] {
-		return (this.boardDfen.split(/\s+/)[6] ?? '')
-			.toUpperCase()
-			.split('')
-			.map((letter) => DIE_LETTERS.indexOf(letter) + 1)
-			.filter((die) => die > 0);
+		return diceIn(this.boardDfen);
 	}
 	get node(): MoveTree | null {
 		let node = this.tree;
@@ -78,15 +106,28 @@ export class LaboratoryGame {
 		return node;
 	}
 	get moves(): string[] {
-		return this.canMove ? Object.keys(this.node ?? {}) : [];
+		if (!this.canMove) return [];
+		if (this.branches) return this.choiceMoves;
+		return Object.keys(this.node ?? {});
+	}
+	get finishedBranch() {
+		// Identical paths have identical board effects. Use the first index for the transcript.
+		return this.draft.length ? this.branches?.find((branch) => !branch.moves.length) : undefined;
+	}
+	get canFinish(): boolean {
+		return this.canMove && this.finishedBranch !== undefined;
 	}
 	get complete(): boolean {
+		if (this.branches) return !!this.finishedBranch && !this.choiceMoves.length;
 		return this.draft.length > 0 && this.node !== null && Object.keys(this.node).length === 0;
 	}
 
 	accept(state: LaboratoryGameState, seat: Seat): void {
 		if (this.state && state.version < this.state.version) return;
-		const changed = state.version !== this.state?.version || state.dfen !== this.state?.dfen;
+		const changed =
+			seat !== this.seat ||
+			state.version !== this.state?.version ||
+			state.dfen !== this.state?.dfen;
 		if (changed) {
 			this.treeEpoch += 1;
 			this.draft = [];
@@ -224,11 +265,13 @@ export class LaboratoryGame {
 	offerPlayable(index: PairIndex): boolean | null {
 		const pair = this.state?.lab.turn.offers[index];
 		if (!pair || !this.state) return null;
+		if (this.state.lab.offerTrees) return Object.keys(this.state.lab.offerTrees[index]).length > 0;
 		const fen = this.state.dfen.split(/\s+/).slice(0, 6).join(' ');
-		let letters = pair.map((die) => DIE_LETTERS[die - 1]).join('');
-		if (this.state.activeSeat === 'Black') letters = letters.toLowerCase();
 		try {
-			return DiceChess.getLegalUciMoves(`${fen} ${letters}`).length > 0;
+			return (
+				DiceChess.getLegalUciMoves(pairDfen(fen, pair, this.state.activeSeat === 'Black')).length >
+				0
+			);
 		} catch {
 			return null;
 		}
@@ -266,13 +309,19 @@ export class LaboratoryGame {
 		if (this.state?.lab.turn.phase === 'AwaitingSecondRoll') this.command({ RollSecond: {} });
 	}
 	choosePair(index: PairIndex): void {
-		if (this.state?.lab.turn.phase !== 'AwaitingPairChoice' || (index !== 0 && index !== 1)) return;
+		if (
+			this.draft.length ||
+			this.state?.lab.turn.phase !== 'AwaitingPairChoice' ||
+			(index !== 0 && index !== 1)
+		)
+			return;
 		this.command({ ChoosePair: { pairIndex: index } });
 	}
 	move(uci: string): void {
 		if (!this.moves.includes(uci)) return;
 		try {
-			if (!DiceChess.applyMove(this.boardDfen, uci.slice(0, 2), uci.slice(2, 4), uci[4])) return;
+			const branch = this.branches?.find((candidate) => candidate.moves.includes(uci));
+			if (!afterMove(branch?.dfen ?? this.boardDfen, uci)) return;
 			this.draft = [...this.draft, uci];
 			this.error = null;
 		} catch {
@@ -281,9 +330,21 @@ export class LaboratoryGame {
 		}
 		if (this.complete) this.submit();
 	}
+	undoMove(): void {
+		if (this.canMove && this.branches && this.draft.length === 1) this.draft = [];
+	}
+	finishTurn(): void {
+		if (this.canFinish) this.submit();
+	}
 	private submit(): void {
-		if (!this.canAct || !this.complete || this.draft.length > 2) return;
-		if (!this.command({ SubmitTurn: { moves: this.draft as [string] | [string, string] } })) {
+		if (!this.canAct || !(this.complete || this.canFinish) || this.draft.length > 2) return;
+		const moves = this.draft as [string] | [string, string];
+		const pairIndex = this.finishedBranch?.index;
+		const action: Action =
+			pairIndex === undefined
+				? { SubmitTurn: { moves } }
+				: { SubmitChoiceTurn: { pairIndex, moves } };
+		if (!this.command(action)) {
 			// A transport refusal means nothing was queued. Restore the accepted position so the
 			// player can play again after recovery; never strand a complete draft without controls.
 			this.draft = [];

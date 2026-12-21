@@ -2,6 +2,8 @@
  * The server publishes optional PublicGameState.lab and SnapshotTurn.labChoice fields; client adoption is in 223/224.
  * The Scala codec suite pins canonical JSON and validates numeric bounds/UCI syntax at runtime.
  */
+import type { MoveTree } from '../moveTreeWalker';
+
 export type Die = 1 | 2 | 3 | 4 | 5 | 6;
 export type DicePair = readonly [Die, Die];
 export type PairIndex = 0 | 1;
@@ -28,16 +30,28 @@ export interface PublicState {
 	protocolVersion: 1;
 	provenance: Provenance;
 	turn: PublicTurn;
+	/** Present only while both offers are open on rooms supporting atomic choice. */
+	offerTrees?: readonly [MoveTree, MoveTree];
 }
 export interface HistoryChoice {
 	offers: readonly [DicePair, DicePair];
 	selectedPairIndex: PairIndex;
 }
+export type TurnSubmission = {
+	moves: readonly [string] | readonly [string, string];
+	offerDraw?: boolean;
+};
 export type Action =
 	| { RollFirst: Record<string, never> }
 	| { RollSecond: Record<string, never> }
 	| { ChoosePair: { pairIndex: PairIndex } }
-	| { SubmitTurn: { moves: readonly [string] | readonly [string, string]; offerDraw?: boolean } };
+	| { SubmitTurn: TurnSubmission }
+	| { SubmitChoiceTurn: TurnSubmission & { pairIndex: PairIndex } };
+export const DIE_LETTERS = 'PNBRQK';
+export function pairDfen(fen: string, pair: DicePair, black: boolean): string {
+	const letters = pair.map((die) => DIE_LETTERS[die - 1]).join('');
+	return fen + ' ' + (black ? letters.toLowerCase() : letters);
+}
 export interface CommandFrame {
 	LabCommand: { commandId: string; expectedVersion: number; action: Action };
 }
