@@ -219,6 +219,37 @@ test(
 	},
 );
 
+test(
+	'draw arming follows the seat across tabs and stays private',
+	{ timeout: 15000 },
+	async (t) => {
+		const room = await create();
+		const guest = crypto.randomUUID();
+		const seed = crypto.randomUUID();
+		const white = await join(t, room, 'White', guest, seed);
+		const mirror = await join(t, room, 'White', guest, seed);
+		const black = await join(t, room, 'Black', crypto.randomUUID(), crypto.randomUUID());
+		for (const socket of [white, mirror, black])
+			assert.deepEqual(await socket.next('DrawOfferArmed'), { armed: false });
+		await t.waitFor(async () =>
+			assert.equal((await room.read()).lab.turn.phase, 'AwaitingFirstRoll'),
+		);
+		for (const [sender, armed] of [
+			[white, true],
+			[mirror, false],
+		]) {
+			sender.send({ ArmDrawOffer: { armed } });
+			for (const socket of [white, mirror])
+				assert.deepEqual(await socket.next('DrawOfferArmed'), { armed });
+			// A later reply on the opponent's socket gives an ordering barrier without a sleep.
+			const state = await room.read();
+			assert.equal(state.drawOffer, null);
+			await reject(black, command(state.version, { RollFirst: {} }), 'WrongSeat');
+			assert.ok(!black.frames.some((frame) => 'DrawOfferArmed' in frame));
+		}
+	},
+);
+
 test('room alarm ends a timed decision without polling', { timeout: 10000 }, async (t) => {
 	const room = await create({ SuddenDeath: { initialSeconds: 2 } });
 	const white = await join(t, room, 'White', crypto.randomUUID(), crypto.randomUUID());
@@ -254,8 +285,13 @@ test(
 			assert.equal(response.status, 200);
 			return response.json();
 		};
-		assert.deepEqual(await post('White', true), { phase: 'awaiting_consent' });
-		assert.deepEqual(await post('Black', false), { phase: 'awaiting_consent' });
+		const expectWaiting = async (seat, consent) => {
+			const response = await post(seat, consent);
+			assert.deepEqual(Object.keys(response), ['phase']);
+			assert.equal(response.phase, 'awaiting_consent');
+		};
+		await expectWaiting('White', true);
+		await expectWaiting('Black', false);
 		const b = await post('Black', true);
 		const w = await post('White', false);
 		assert.equal(b.seat, 'White');
@@ -267,6 +303,27 @@ test(
 		const next = await (await fetch(origin + '/games/' + w.gameId)).json();
 		assert.equal(next.lab.turn.phase, 'AwaitingPlayers');
 		assert.notEqual(next.commit, (await room.read()).commit);
+
+		const child = { path: '/games/' + w.gameId, token: () => w.token };
+		const onlySeat = await join(t, child, w.seat, guest(), guest());
+		onlySeat.send({ Resign: {} });
+		assert.equal((await onlySeat.next('GameEnded')).over.termination, 'Aborted');
+
+		// An aborted successor must invalidate both original consents, even on a read-only poll.
+		await expectWaiting('White', false);
+		await expectWaiting('Black', false);
+		await expectWaiting('Black', true);
+		await expectWaiting('White', false);
+		const replacement = await post('White', true);
+		const peer = await post('Black', false);
+		assert.equal(replacement.phase, 'created');
+		assert.equal(peer.phase, 'created');
+		assert.ok(replacement.gameId && replacement.gameId !== w.gameId);
+		assert.equal(replacement.gameId, peer.gameId);
+		assert.equal(replacement.seat, w.seat);
+		assert.equal(peer.seat, b.seat);
+		assert.ok(replacement.token && peer.token && replacement.token !== peer.token);
+		assert.ok(replacement.token !== w.token && peer.token !== b.token);
 	},
 );
 

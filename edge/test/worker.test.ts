@@ -42,6 +42,7 @@ function fixture() {
 		storage: {
 			kv: {
 				get: (key: string) => structuredClone(data.get(key)),
+				delete: (key: string) => data.delete(key),
 				put: (key: string, value: unknown) => data.set(key, structuredClone(value)),
 				list: ({ prefix }: { prefix: string }) =>
 					[...data].filter(([key]) => key.startsWith(prefix)),
@@ -54,7 +55,11 @@ function fixture() {
 		acceptWebSocket: (ws: WebSocket) => sockets.push(Object.assign(new Endpoint(), { wire: ws })),
 		waitUntil: vi.fn(),
 	};
-	const initialize = vi.fn(() => true);
+	const initialize = vi.fn<
+		(
+			game: Game,
+		) => ReturnType<ChoiceRoom['initialize']> | Promise<ReturnType<ChoiceRoom['initialize']>>
+	>(() => true);
 	const getByName = vi.fn((id: string) => (id === gameId ? room : { initialize }));
 	const env = {
 		ROOM_ORIGIN: origin,
@@ -343,6 +348,82 @@ it('creates one color-swapped successor even after an uncertain initialization',
 	expect(one).toMatchObject({ seat: 'White', phase: 'created' });
 	expect(two).toMatchObject({ seat: 'Black', gameId: one.gameId });
 	expect(one.token !== two.token).toBe(true);
+});
+
+it('rejects an expired reservation even when the join alarm has not run', () => {
+	const { room, game, current } = fixture();
+	const reservation = structuredClone(game);
+	room.initialize(game);
+	vi.setSystemTime(game.deadline);
+	expect(room.initialize(reservation)).toBe('aborted');
+	expect(current().status).toMatchObject({ Ended: { over: { termination: 'Aborted' } } });
+	expect(room.initialize(reservation)).toBe('aborted');
+	const missing = fixture();
+	expect(missing.room.initialize(reservation)).toBe('aborted');
+	expect(missing.data.has('game')).toBe(false);
+});
+
+it('preserves an active successor past its original join deadline', () => {
+	const { room, game, start, current } = fixture();
+	vi.setSystemTime(game.deadline - 1000);
+	start();
+	const before = current();
+	vi.setSystemTime(game.deadline);
+	expect(room.initialize(game)).toBe(true);
+	expect(current()).toMatchObject({
+		version: before.version,
+		turn: before.turn,
+		deadline: before.deadline,
+	});
+});
+
+it.each([true, false])(
+	'renews consent after expiry and ignores late replies (first request consents=%s)',
+	async (consent) => {
+		const { room, start, game, initialize } = fixture();
+		start().white.send({ Resign: {} });
+		const rematch = async (seat: Seat, consent: boolean) =>
+			(await room.rematch(game.tokens[seat], consent)).json() as Promise<RematchView>;
+		const waiting = 'awaiting_consent';
+		const child = fixture();
+		initialize.mockImplementation((g) => child.room.initialize(g));
+		expect((await rematch('White', true)).phase).toBe(waiting);
+		const first = await rematch('Black', true);
+		expect(first.phase).toBe('created');
+		vi.setSystemTime(child.current().deadline);
+		const late = Promise.withResolvers<ReturnType<ChoiceRoom['initialize']>>();
+		initialize.mockReturnValueOnce(late.promise);
+		const pending = rematch('Black', false);
+		expect((await rematch('White', consent)).phase).toBe(waiting);
+		expect((await rematch('Black', false)).phase).toBe(waiting);
+		if (!consent) expect((await rematch('White', true)).phase).toBe(waiting);
+		initialize.mockReturnValue(true);
+		const replacement = await rematch('Black', true);
+		expect(replacement.phase).toBe('created');
+		expect(replacement.gameId).not.toBe(first.gameId);
+		late.resolve('aborted');
+		expect((await pending).phase).toBe(waiting);
+		expect(await rematch('White', false)).toMatchObject({
+			gameId: replacement.gameId,
+			seat: 'Black',
+		});
+	},
+);
+
+it('sends each draw intent exactly once to all and only authenticated same-seat tabs', () => {
+	const { start, connect } = fixture();
+	const { white, black } = start();
+	const second = connect('White');
+	const guest = connect();
+	for (const armed of [true, false]) {
+		for (const socket of [white, second, black, guest]) socket.frames.length = 0;
+		(armed ? white : second).send({ ArmDrawOffer: { armed } });
+		const expected = [{ DrawOfferArmed: { armed } }];
+		expect(white.frames).toEqual(expected);
+		expect(second.frames).toEqual(expected);
+		expect(black.frames).toEqual([]);
+		expect(guest.frames).toEqual([]);
+	}
 });
 
 it.each([true, false])(

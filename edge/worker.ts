@@ -90,7 +90,7 @@ export default {
 			const tc = creation(await bodyOf(request));
 			if (!tc) return error(400);
 			const game = newGame(tc, Date.now());
-			if (!(await room.initialize(game))) return error(409);
+			if ((await room.initialize(game)) !== true) return error(409);
 			return json({
 				gameId: id,
 				commit: game.commit,
@@ -111,6 +111,7 @@ export default {
 
 type Link = { seat: Seat } | { until: number };
 type Receipt = { fingerprint: string; appliedVersion: number };
+type Successor = { id: string; game: Game };
 const link = (ws: WebSocket): Link => ws.deserializeAttachment();
 function send(ws: WebSocket, frame: unknown) {
 	if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(frame));
@@ -145,9 +146,21 @@ export class ChoiceRoom extends DurableObject<Bindings> {
 		// Queue the alarm in the same output gate as the state update.
 		this.ctx.waitUntil(this.ctx.storage.setAlarm(deadline));
 	}
-	initialize(g: Game) {
+	initialize(g: Game): boolean | 'aborted' {
+		const now = Date.now();
 		const previous = this.kv.get<Game>('game');
-		if (previous) return previous.commit === g.commit;
+		if (previous) {
+			if (previous.commit !== g.commit) return false;
+			// The reservation still contains the original join deadline, even after play starts.
+			const current = this.load(now);
+			if (
+				!current ||
+				('Ended' in current.status && current.status.Ended.over.termination === 'Aborted')
+			)
+				return 'aborted';
+			return true;
+		}
+		if (now >= g.deadline) return 'aborted';
 		this.kv.put('game', g);
 		this.schedule(g);
 		return true;
@@ -229,13 +242,25 @@ export class ChoiceRoom extends DurableObject<Bindings> {
 			return json({ phase: 'awaiting_consent' });
 		// Reserve a single successor before crossing the object boundary. Retry the same
 		// initialization after a lost reply, never overwrite a child that already started.
-		let next = this.kv.get<{ id: string; game: Game }>('successor');
+		let next = this.kv.get<Successor>('successor');
 		if (!next) {
 			next = { id: crypto.randomUUID(), game: newGame(g.timeControl, Date.now()) };
 			this.kv.put('successor', next);
 		}
 		const child = this.env.ROOMS.getByName(next.id) as DurableObjectStub<ChoiceRoom>;
-		if (!(await child.initialize(next.game))) return error(409);
+		const result = await child.initialize(next.game);
+		// Another request can retire this reservation while the child RPC is in flight.
+		if (this.kv.get<Successor>('successor')?.id !== next.id)
+			return json({ phase: 'awaiting_consent' });
+		if (result === 'aborted') {
+			this.ctx.storage.transactionSync(() => {
+				this.kv.delete('successor');
+				for (const seat of seats) this.kv.delete('consent:' + seat);
+				if (consent) this.kv.put('consent:' + caller, true);
+			});
+			return json({ phase: 'awaiting_consent' });
+		}
+		if (!result) return error(409);
 		const seat = opposite(caller);
 		return json({ phase: 'created', gameId: next.id, seat, token: next.game.tokens[seat] });
 	}
@@ -356,6 +381,14 @@ export class ChoiceRoom extends DurableObject<Bindings> {
 	webSocketError(ws: WebSocket) {
 		this.webSocketClose(ws);
 	}
+	private setDrawIntent(g: Game, seat: Seat, armed: boolean) {
+		g.armed[seat] = armed;
+		this.kv.put('game', g);
+		for (const peer of this.connected()) {
+			const recipient = link(peer);
+			if ('seat' in recipient && recipient.seat === seat) send(peer, { DrawOfferArmed: { armed } });
+		}
+	}
 	webSocketMessage(ws: WebSocket, message: string | ArrayBuffer) {
 		const now = Date.now(),
 			g = this.load(now);
@@ -409,9 +442,7 @@ export class ChoiceRoom extends DurableObject<Bindings> {
 			!g.pending &&
 			g.lastOffer !== seat
 		) {
-			g.armed[seat] = frame.ArmDrawOffer.armed;
-			this.kv.put('game', g);
-			return send(ws, { DrawOfferArmed: { armed: g.armed[seat] } });
+			return this.setDrawIntent(g, seat, frame.ArmDrawOffer.armed);
 		} else if (
 			exact(frame, 'RespondDraw') &&
 			exact(frame.RespondDraw, 'accept') &&
