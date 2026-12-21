@@ -2,7 +2,11 @@
 
 Two dice pairs. One choice. A standalone, experimental Dice Chess client for playing with a friend, without bots or ratings.
 
-Roll once to reveal both pairs, choose one whole pair with a click or tap, then play the two dice using the existing rules. Complete legal turns are sent automatically. The client supports invitation links, reconnect, finished-game review, transcript export, and light, dark or system appearance.
+Roll once to reveal both pairs. In Choice rooms, move directly on the board. The marked pieces can start a legal turn. If both pairs allow the same first move, your next move selects the pair. When one pair could stop there, use **Finish turn** to take the shorter turn. **Undo** clears an unsent first move. Complete turns are sent automatically.
+
+You can still tap a card before moving to lock in that pair. Picking a pair with no legal moves passes the turn. Rooms without board-first support use the original card selection flow.
+
+The client supports invitation links, reconnect, finished-game review, transcript export, and light, dark or system appearance.
 
 ## Development
 
@@ -27,6 +31,10 @@ mise exec -- npm run test:e2e
 ```
 
 `npm run build` produces `dist-laboratory/` and verifies its module boundary, theme bootstrap, privacy headers and assets. `npm run preview` serves that artifact on port 4175. Browser smoke tests use local fixtures for transport; they never contact a public API. The `*:laboratory` aliases preserve compatibility with the extracted acceptance tooling.
+
+## Durable Object rooms
+
+Run `mise exec -- npm run preview:rooms` to play at [127.0.0.1:8791](http://127.0.0.1:8791) using a local Worker with a separate SQLite-backed Durable Object per game. This mode supplies its own API origin. See [room setup and differences from the reference service](edge/README.md).
 
 ## Real-service acceptance
 
@@ -59,7 +67,7 @@ and one closing leaf issue. Run `npm run test:ci-policy` to check these boundari
 TypeScript 7 updates are temporarily ignored until the Svelte checking toolchain is
 compatible; TypeScript 6 updates and other dependency checks remain enabled.
 
-This repository owns the client, its package lock, tests, CI and optional hosting adapter. The API, laboratory database, game rules engine and live pilot remain separate. Its workflows check PRs and main; they do not deploy anything. Public hosting activation, domain cutover and removal of the donor client require separate changes.
+This repository owns the client, the Worker room implementation under `edge/`, tests, CI and the hosting adapter. The reference Scala API, PostgreSQL database and rules engine remain separate. Its workflows check PRs and main; they do not deploy anything. Public hosting activation, domain cutover and removal of the donor client require separate changes.
 
 Keep the existing backend contract and browser storage identifiers when changing the visible brand. A future domain change needs an explicit plan for existing invitation links and seat recovery; browser storage does not move between origins.
 
