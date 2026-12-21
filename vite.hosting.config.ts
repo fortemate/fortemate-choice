@@ -5,6 +5,7 @@ import { laboratoryConfig } from './vite.laboratory.config';
 import { previewOrigin } from './hosting/preview-origin';
 import { deploymentSettings } from './hosting/deployment-settings';
 
+import { releaseOrigin } from './hosting/release-settings';
 const repoRoot = fileURLToPath(new URL('./', import.meta.url));
 
 function hostingFiles(): Plugin {
@@ -33,8 +34,14 @@ function hostingFiles(): Plugin {
 
 export function hostingConfig(context: ConfigEnv) {
 	const env = loadEnv(context.mode, repoRoot, 'CHOICE_');
-	const { privateApi } = deploymentSettings(context.mode, env);
-	const apiOrigin = privateApi?.origin ?? previewOrigin(env.CHOICE_PREVIEW_API_URL ?? '');
+	const releaseRooms = context.mode === 'choice-rooms-release';
+	const rooms = releaseRooms || context.mode === 'choice-rooms';
+	const privateApi = rooms ? null : deploymentSettings(context.mode, env).privateApi;
+	const apiOrigin = releaseRooms
+		? releaseOrigin(env)
+		: rooms
+			? 'http://127.0.0.1:8791'
+			: (privateApi?.origin ?? previewOrigin(env.CHOICE_PREVIEW_API_URL ?? ''));
 	const client = laboratoryConfig(context, apiOrigin);
 	return {
 		...client,
@@ -51,7 +58,7 @@ export function hostingConfig(context: ConfigEnv) {
 				input: { index: fileURLToPath(new URL('./laboratory/index.html', import.meta.url)) },
 			},
 		},
-		server: { host: '127.0.0.1', port: 8787, strictPort: true },
-		preview: { host: '127.0.0.1', port: 8787, strictPort: true, cors: false },
+		server: { host: '127.0.0.1', port: rooms ? 8791 : 8787, strictPort: true },
+		preview: { host: '127.0.0.1', port: rooms ? 8791 : 8787, strictPort: true, cors: false },
 	};
 }
