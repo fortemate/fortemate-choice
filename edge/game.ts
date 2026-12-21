@@ -8,13 +8,15 @@ import {
 	validTimeControl,
 	type LaboratoryGameState,
 } from '../src/lib/laboratory/api';
-import { pairDfen, type TurnSubmission, type PairIndex } from '../src/lib/laboratory/protocol';
-import type {
-	Action,
-	CommandFrame,
-	DicePair,
-	ErrorCode,
-	PublicTurn,
+import {
+	pairDfen,
+	type Action,
+	type CommandFrame,
+	type DicePair,
+	type ErrorCode,
+	type PairIndex,
+	type PublicTurn,
+	type TurnSubmission,
 } from '../src/lib/laboratory/protocol';
 import type { LaboratoryTranscriptTurn } from '../src/lib/laboratory/records';
 import type {
@@ -268,6 +270,14 @@ export function play(
 	} else return 'WrongStage';
 	if (!g.clocks) g.deadline = now + idle;
 }
+function updateClockAfterTurn(g: Game, seat: Seat, now: number) {
+	g.clocks = reading(g, now);
+	if (g.clocks) {
+		const tc = g.timeControl;
+		if ('Fischer' in tc) g.clocks[side(seat)] += 1000 * tc.Fischer.incrementSeconds;
+		if ('PerMove' in tc) g.clocks[side(seat)] = 1000 * tc.PerMove.secondsPerMove;
+	}
+}
 function complete(
 	g: Game,
 	moves: readonly string[],
@@ -305,12 +315,7 @@ function complete(
 		end(g, now, 'KingCaptured', seat);
 		return record;
 	}
-	g.clocks = reading(g, now);
-	if (g.clocks) {
-		const tc = g.timeControl;
-		if ('Fischer' in tc) g.clocks[side(seat)] += 1000 * tc.Fischer.incrementSeconds;
-		if ('PerMove' in tc) g.clocks[side(seat)] = 1000 * tc.PerMove.secondsPerMove;
-	}
+	updateClockAfterTurn(g, seat, now);
 	if (Number(halfMoves) >= 100 || g.ply >= 5000) {
 		end(g, now, 'Draw');
 		return record;

@@ -80,7 +80,15 @@ describe('LaboratoryGame screen', () => {
 		expect(screen.getByRole('heading', { name: /queen or bishop/i })).toBeInTheDocument();
 		expect(screen.getByRole('button', { name: /^Pair 2:/ })).toBeDisabled();
 		expect(screen.queryByRole('button', { name: 'Finish turn' })).not.toBeInTheDocument();
-		await fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+		const origin = screen.getByRole('gridcell', { name: /d1/i });
+		const undo = screen.getByRole('button', { name: 'Undo' });
+		await waitFor(() => expect(origin).toHaveFocus());
+		undo.focus();
+		const focus = vi.spyOn(origin, 'focus');
+		await fireEvent.click(undo);
+		await waitFor(() => expect(origin).toHaveFocus());
+		expect(focus).toHaveBeenLastCalledWith();
+		focus.mockRestore();
 		expect(undoMove).toHaveBeenCalledOnce();
 	});
 

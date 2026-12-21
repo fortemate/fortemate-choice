@@ -70,8 +70,7 @@ export class LaboratoryGame {
 	// Keep leaves alongside continuations. A single merged tree would lose the right to stop.
 	readonly branches = $derived.by((): Branch[] | null => {
 		const state = this.state;
-		if (!state || state.lab.turn.phase !== 'AwaitingPairChoice' || !state.lab.offerTrees)
-			return null;
+		if (state?.lab.turn.phase !== 'AwaitingPairChoice' || !state.lab.offerTrees) return null;
 		const branches: Branch[] = [];
 		for (const index of [0, 1] as const) {
 			let node: MoveTree | undefined = state.lab.offerTrees[index];

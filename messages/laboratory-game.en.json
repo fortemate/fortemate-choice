@@ -44,7 +44,7 @@
 	"lab_game_friend_choice": "Your friend is deciding which pieces to play.",
 	"lab_game_friend_play": "Your friend is playing the selected pair.",
 	"lab_game_friend_roll": "Waiting for your friend to roll.",
-	"lab_game_first_description": "Reveal both pairs, then move directly on the board.",
+	"lab_game_first_description": "Reveal both pairs. Move a marked piece or select a pair first if no pieces are marked.",
 	"lab_game_second_description": "Your first pair is kept. Finish the interrupted roll to reveal the second pair.",
 	"lab_game_choice_description": "Choose a whole pair with one click or tap. Your choice is final.",
 	"lab_game_equal": "Both pairs are equal.",

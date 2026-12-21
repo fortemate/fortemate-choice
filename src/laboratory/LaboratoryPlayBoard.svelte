@@ -110,7 +110,7 @@
 			focusIndex = cells.findIndex((_, index) => square(index) === moves[0].slice(0, 2));
 		}
 		const buttons = grid?.querySelectorAll<HTMLButtonElement>('[role="gridcell"]');
-		buttons?.[focusIndex]?.focus({ preventScroll: true });
+		buttons?.[focusIndex]?.focus();
 	}
 </script>
 
