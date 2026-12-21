@@ -10,15 +10,19 @@
 		seat,
 		moves,
 		disabled = false,
+		source = $bindable(null),
+		lastMove,
 		onmove,
 	}: {
 		dfen: string;
 		seat: Seat;
 		moves: string[];
 		disabled?: boolean;
+		source?: string | null;
+		lastMove?: string;
 		onmove: (uci: string) => void;
 	} = $props();
-	let source = $state<string | null>(null);
+	const sources = $derived(new Set(moves.map((move) => move.slice(0, 2))));
 	let promotions = $state<string[]>([]);
 	let focusIndex = $state(0);
 	let grid = $state<HTMLDivElement>();
@@ -76,7 +80,7 @@
 			promotions = candidates;
 			await tick();
 			promotionPanel?.querySelector('button')?.focus();
-		} else source = moves.some((move) => move.startsWith(target)) ? target : null;
+		} else source = source !== target && sources.has(target) ? target : null;
 	}
 	function key(event: KeyboardEvent, index: number) {
 		const offsets: Record<string, number> = {
@@ -105,11 +109,13 @@
 		if (moves.length && !moves.some((move) => move.startsWith(square(focusIndex)))) {
 			focusIndex = cells.findIndex((_, index) => square(index) === moves[0].slice(0, 2));
 		}
-		grid?.querySelectorAll<HTMLButtonElement>('[role="gridcell"]')[focusIndex]?.focus();
+		const buttons = grid?.querySelectorAll<HTMLButtonElement>('[role="gridcell"]');
+		buttons?.[focusIndex]?.focus();
 	}
 </script>
 
 <div class="lab-play-board-wrap">
+	<span class="lab-sr" id="lab-movable">{m.lab_game_movable()}</span>
 	<p class="lab-sr" id="lab-board-help">
 		{m.lab_game_board_help()}
 	</p>
@@ -133,6 +139,11 @@
 						class="lab-square"
 						class:lab-dark-square={(row + column) % 2 === 1}
 						class:lab-square-selected={source === square(index)}
+						class:lab-square-movable={!disabled && !source && sources.has(square(index))}
+						class:lab-square-recent={lastMove?.slice(0, 2) === square(index) ||
+							lastMove?.slice(2, 4) === square(index)}
+						class:lab-square-capture={piece && destinations.includes(square(index))}
+						aria-describedby={!disabled && sources.has(square(index)) ? 'lab-movable' : undefined}
 						class:lab-square-destination={destinations.includes(square(index))}
 						aria-label={label(index)}
 						aria-selected={source === square(index)}

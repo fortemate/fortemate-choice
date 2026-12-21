@@ -1,7 +1,7 @@
 import { privateServiceId } from './service-id.ts';
 
 /** Release coordinates never fall back to the preview or an existing game service. */
-export function releaseSettings(env: Record<string, string | undefined>) {
+export function releaseOrigin(env: Record<string, string | undefined>) {
 	const value = env.CHOICE_RELEASE_ORIGIN ?? '';
 	const url = new URL(value);
 	const hostname = /^choice\.(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z](?:[a-z0-9-]*[a-z0-9])?$/;
@@ -18,5 +18,11 @@ export function releaseSettings(env: Record<string, string | undefined>) {
 	) {
 		throw new Error('Release requires a dedicated HTTPS choice.<domain> origin');
 	}
-	return { origin: url.origin, serviceId: privateServiceId(env.CHOICE_RELEASE_VPC_SERVICE_ID) };
+	return url.origin;
+}
+export function releaseSettings(env: Record<string, string | undefined>) {
+	return {
+		origin: releaseOrigin(env),
+		serviceId: privateServiceId(env.CHOICE_RELEASE_VPC_SERVICE_ID),
+	};
 }
