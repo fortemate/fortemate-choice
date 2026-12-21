@@ -8,12 +8,15 @@ import {
 	validTimeControl,
 	type LaboratoryGameState,
 } from '../src/lib/laboratory/api';
-import type {
-	Action,
-	CommandFrame,
-	DicePair,
-	ErrorCode,
-	PublicTurn,
+import {
+	pairDfen,
+	type Action,
+	type CommandFrame,
+	type DicePair,
+	type ErrorCode,
+	type PairIndex,
+	type PublicTurn,
+	type TurnSubmission,
 } from '../src/lib/laboratory/protocol';
 import type { LaboratoryTranscriptTurn } from '../src/lib/laboratory/records';
 import type {
@@ -155,13 +158,25 @@ export function end(g: Game, now: number, termination: Termination, winner?: Sea
 }
 export function state(g: Game, now: number): LaboratoryGameState {
 	const dicePending = g.turn.phase === 'PlayingSelectedPair';
+	const tree = (pair: DicePair) =>
+		DiceChess.getLegalTurnTree(pairDfen(g.dfen, pair, g.active === 'Black'), options);
+	const lab: LaboratoryGameState['lab'] = {
+		variant,
+		protocolVersion: 1,
+		provenance: g.provenance,
+		turn: g.turn,
+	};
+	if (g.turn.phase === 'AwaitingPairChoice') {
+		const [first, second] = g.turn.offers;
+		lab.offerTrees = [tree(first), tree(second)];
+	}
 	return {
 		version: g.version,
 		dfen: g.dfen,
 		activeSeat: g.active,
 		dicePending,
 		legalMoves: dicePending ? DiceChess.getLegalTurnTree(g.dfen, options) : null,
-		lab: { variant, protocolVersion: 1, provenance: g.provenance, turn: g.turn },
+		lab,
 		status: g.status,
 		timeControl: g.timeControl,
 		clocks: reading(g, now),
@@ -195,20 +210,30 @@ export function parseCommand(body: unknown): Command | ErrorCode {
 		const pairIndex = action.ChoosePair.pairIndex;
 		if (pairIndex !== 0 && pairIndex !== 1) return 'InvalidPairIndex';
 		parsed = { ChoosePair: { pairIndex } };
-	} else if (exact(action, 'SubmitTurn') && isRecord(action.SubmitTurn)) {
-		const { moves, offerDraw = false } = action.SubmitTurn;
+	} else if (exact(action, 'SubmitTurn') || exact(action, 'SubmitChoiceTurn')) {
+		const choice = 'SubmitChoiceTurn' in action;
+		const payload = choice ? action.SubmitChoiceTurn : action.SubmitTurn;
+		if (!isRecord(payload)) return 'InvalidCommand';
+		const { moves, offerDraw = false, pairIndex } = payload;
 		if (
 			!Array.isArray(moves) ||
 			moves.length < 1 ||
 			moves.length > 2 ||
 			!moves.every((m) => typeof m === 'string' && /^[a-h][1-8][a-h][1-8][qrbn]?$/.test(m)) ||
 			typeof offerDraw !== 'boolean' ||
-			Object.keys(action.SubmitTurn).some((k) => k !== 'moves' && k !== 'offerDraw')
+			Object.keys(payload).some(
+				(k) => k !== 'moves' && k !== 'offerDraw' && !(choice && k === 'pairIndex'),
+			)
 		)
 			return 'InvalidCommand';
-		parsed = {
-			SubmitTurn: { moves: moves.length === 1 ? [moves[0]] : [moves[0], moves[1]], offerDraw },
+		const submission: TurnSubmission = {
+			moves: moves.length === 1 ? [moves[0]] : [moves[0], moves[1]],
+			offerDraw,
 		};
+		if (choice) {
+			if (pairIndex !== 0 && pairIndex !== 1) return 'InvalidPairIndex';
+			parsed = { SubmitChoiceTurn: { pairIndex, ...submission } };
+		} else parsed = { SubmitTurn: submission };
 	} else return 'InvalidCommand';
 	return { commandId, expectedVersion, action: parsed };
 }
@@ -233,26 +258,46 @@ export function play(
 		g.turn = { phase: 'AwaitingPairChoice', offers: g.hidden, selectedPairIndex: null };
 	} else if ('ChoosePair' in a && turn.phase === 'AwaitingPairChoice') {
 		const selectedPairIndex = a.ChoosePair.pairIndex;
-		const letters = turn.offers[selectedPairIndex].map((d) => 'PNBRQK'[d - 1]).join('');
-		g.dfen += ' ' + (seat === 'White' ? letters : letters.toLowerCase());
+		g.dfen = pairDfen(g.dfen, turn.offers[selectedPairIndex], seat === 'Black');
 		g.turn = { phase: 'PlayingSelectedPair', offers: turn.offers, selectedPairIndex };
 		if (!Object.keys(DiceChess.getLegalTurnTree(g.dfen, options)).length)
 			return complete(g, [], false, now);
+	} else if ('SubmitChoiceTurn' in a && turn.phase === 'AwaitingPairChoice') {
+		const { pairIndex, moves, offerDraw } = a.SubmitChoiceTurn;
+		return complete(g, moves, !!offerDraw, now, pairIndex);
 	} else if ('SubmitTurn' in a && turn.phase === 'PlayingSelectedPair') {
 		return complete(g, a.SubmitTurn.moves, !!a.SubmitTurn.offerDraw, now);
 	} else return 'WrongStage';
 	if (!g.clocks) g.deadline = now + idle;
+}
+function updateClockAfterTurn(g: Game, seat: Seat, now: number) {
+	g.clocks = reading(g, now);
+	if (g.clocks) {
+		const tc = g.timeControl;
+		if ('Fischer' in tc) g.clocks[side(seat)] += 1000 * tc.Fischer.incrementSeconds;
+		if ('PerMove' in tc) g.clocks[side(seat)] = 1000 * tc.PerMove.secondsPerMove;
+	}
 }
 function complete(
 	g: Game,
 	moves: readonly string[],
 	draw: boolean,
 	now: number,
+	choice?: PairIndex,
 ): LaboratoryTranscriptTurn | ErrorCode {
-	if (g.turn.phase !== 'PlayingSelectedPair') return 'WrongStage';
-	const fenAfter = DiceChess.applyTurn(g.dfen, moves, options);
+	if (g.turn.phase !== 'PlayingSelectedPair' && g.turn.phase !== 'AwaitingPairChoice')
+		return 'WrongStage';
+	const { offers } = g.turn;
+	const selectedPairIndex = g.turn.selectedPairIndex ?? choice;
+	if (selectedPairIndex === undefined) return 'WrongStage';
+	// Validate against one whole offer before changing any part of the room.
+	const position =
+		g.turn.phase === 'PlayingSelectedPair'
+			? g.dfen
+			: pairDfen(g.dfen, offers[selectedPairIndex], g.active === 'Black');
+	const fenAfter = DiceChess.applyTurn(position, moves, options);
 	if (!fenAfter) return 'InvalidCommand';
-	const { offers, selectedPairIndex } = g.turn;
+	g.turn = { phase: 'PlayingSelectedPair', offers, selectedPairIndex };
 	const seat = g.active;
 	const record: LaboratoryTranscriptTurn = {
 		turnNumber: g.ply++,
@@ -270,12 +315,7 @@ function complete(
 		end(g, now, 'KingCaptured', seat);
 		return record;
 	}
-	g.clocks = reading(g, now);
-	if (g.clocks) {
-		const tc = g.timeControl;
-		if ('Fischer' in tc) g.clocks[side(seat)] += 1000 * tc.Fischer.incrementSeconds;
-		if ('PerMove' in tc) g.clocks[side(seat)] = 1000 * tc.PerMove.secondsPerMove;
-	}
+	updateClockAfterTurn(g, seat, now);
 	if (Number(halfMoves) >= 100 || g.ply >= 5000) {
 		end(g, now, 'Draw');
 		return record;

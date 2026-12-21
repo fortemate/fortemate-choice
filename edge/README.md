@@ -38,6 +38,18 @@ transport mocks. The ordinary unit suite also tests the game reducer with determ
 To check persistence manually, restart the preview during pair selection. Reopen both boards
 within 30 seconds. The same two pairs must remain visible and playable.
 
+## Choosing through the board
+
+While both offers are open, the room publishes `lab.offerTrees` in offer order. The client follows
+both trees through the same local draft. Finishing a path sends one `SubmitChoiceTurn` with
+`pairIndex` and `moves`. The room checks the full path with the pinned engine before changing
+state. One accepted command produces one transcript turn and one clock update. If either pair
+can produce the identical complete path, the client uses the first matching index.
+
+A blocked card remains a deliberate pass through `ChoosePair`. Explicit selection and older
+clients still use `ChoosePair` followed by `SubmitTurn`. A resync clears an unsent draft and
+restores the server's offers. No partial move is broadcast or stored.
+
 ## Design and limits
 
 - Each server-generated game UUID addresses one SQLite-backed Durable Object. Its synchronous

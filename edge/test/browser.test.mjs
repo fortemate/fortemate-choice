@@ -34,25 +34,35 @@ test(
 			const pair = player.getByRole('button', { name: /^Pair 1:/ });
 			await expect(pair).toBeEnabled();
 			const before = await (await fetch(url)).json();
-			await pair.click();
-			await expect
-				.poll(async () => (await (await fetch(url)).json()).version)
-				.toBeGreaterThan(before.version);
-			const after = await (await fetch(url)).json();
-			if (after.dicePending) {
-				let tree = after.legalMoves;
+			const trees = before.lab.offerTrees;
+			assert.equal(trees.length, 2);
+			// Prefer a two-step path so the first move must remain local even on an overlapping roll.
+			const paths = trees.flatMap((tree) => Object.entries(tree));
+			const path = paths.find(([, next]) => Object.keys(next).length) ?? paths[0];
+			const moves = [];
+			if (!path) {
+				await pair.click();
+			} else {
 				await expect(player.getByRole('grid')).toHaveAttribute('aria-disabled', 'false');
-				while (Object.keys(tree).length) {
-					const [move, next] = Object.entries(tree)[0];
+				await expect(other.getByRole('grid')).toHaveAttribute('aria-disabled', 'true');
+				const [first, next] = path;
+				moves.push(first);
+				if (Object.keys(next).length) moves.push(Object.keys(next)[0]);
+				for (const move of moves) {
 					for (const square of [move.slice(0, 2), move.slice(2, 4)]) {
 						await player.getByRole('gridcell', { name: new RegExp('^' + square + ',') }).click();
 					}
-					tree = next;
+					if (move === first && moves.length === 2) {
+						await expect(button(player, 'Undo')).toBeEnabled();
+						assert.equal((await (await fetch(url)).json()).version, before.version);
+					}
 				}
 			}
 			await expect(button(other, 'Roll dice')).toBeEnabled();
 			const record = await (await fetch(url + '/transcript')).json();
 			assert.equal(record.turns.length, ++completed);
+			assert.deepEqual(record.turns.at(-1).moves, moves);
+			assert.equal((await (await fetch(url)).json()).version, before.version + 1);
 			assert.equal(record.fairness, null);
 		}
 		await button(white, 'Resign').click();

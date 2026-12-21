@@ -2,7 +2,11 @@
 
 Two dice pairs. One choice. A standalone, experimental Dice Chess client for playing with a friend, without bots or ratings.
 
-Roll once to reveal both pairs, choose one whole pair with a click or tap, then play the two dice using the existing rules. Complete legal turns are sent automatically. The client supports invitation links, reconnect, finished-game review, transcript export, and light, dark or system appearance.
+Roll once to reveal both pairs. In Choice rooms, move directly on the board. The marked pieces can start a legal turn. If both pairs allow the same first move, your next move selects the pair. When one pair could stop there, use **Finish turn** to take the shorter turn. **Undo** clears an unsent first move. Complete turns are sent automatically.
+
+You can still tap a card before moving to lock in that pair. Picking a pair with no legal moves passes the turn. Rooms without board-first support use the original card selection flow.
+
+The client supports invitation links, reconnect, finished-game review, transcript export, and light, dark or system appearance.
 
 ## Development
 

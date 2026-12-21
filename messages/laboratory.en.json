@@ -9,8 +9,8 @@
 	"laboratory_system": "System",
 	"laboratory_how_to_play": "How to play",
 	"laboratory_close_rules": "Close rules",
-	"laboratory_rules_title": "Two rolls. One pair.",
-	"laboratory_rules": "Roll once to reveal two pairs. Click or tap one whole pair to choose it immediately. Play those two dice using the usual Dice Chess rules. You can choose a pair with no legal move; that passes the turn. Your choice is final.",
+	"laboratory_rules_title": "Two pairs. One turn.",
+	"laboratory_rules": "Roll to reveal two pairs. Move a marked piece on the board. In older rooms, you must select a pair before moving. If both pairs fit, choose your next piece or use Finish turn when available. Completed turns are sent automatically. You can also tap a pair before moving to lock it in. Choosing a blocked pair passes your turn.",
 	"laboratory_eyebrow": "A different rhythm of Dice Chess",
 	"laboratory_hero_first": "Two rolls.",
 	"laboratory_hero_second": "One choice.",
@@ -95,5 +95,5 @@
 	"laboratory_footer": "Play. Try. Compare.",
 	"laboratory_unrated": "Unrated · Human vs human",
 	"laboratory_page_title": "Fortemate Choice — Two pairs. One choice.",
-	"laboratory_page_description": "A private Dice Chess experiment for two friends. Roll two pairs, choose one, and play. No bots or ratings."
+	"laboratory_page_description": "A private Dice Chess experiment for two friends. Roll two pairs and play directly on the board. No bots or ratings."
 }

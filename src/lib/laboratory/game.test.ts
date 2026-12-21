@@ -4,11 +4,12 @@
  * be delivered independently and in adversarial order.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { DiceChess as Engine } from '@fortemate/dicechess-engine';
 import { DiceChess } from '@fortemate/dicechess-engine/rules';
 import type { MoveTree } from '../moveTreeWalker';
 import type { LaboratoryApi, LaboratoryGameState } from './api';
 import { LaboratoryGame } from './game.svelte';
-import type { CommandFrame, PairIndex, PublicTurn } from './protocol';
+import type { CommandFrame, DicePair, PairIndex, PublicTurn } from './protocol';
 
 const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 const gameId = 'a12b3456-7890-4abc-def0-1234567890ab';
@@ -100,10 +101,160 @@ function setup(initial = state()) {
 	return { game, send, moves };
 }
 
+function choice(first: DicePair, second: DicePair, dfen = START) {
+	const activeSeat = dfen.split(' ')[1] === 'w' ? 'White' : 'Black';
+	const current = state('AwaitingPairChoice', { dfen, activeSeat, dicePending: false });
+	const tree = (pair: DicePair) => {
+		const dice = pair.map((die) => 'PNBRQK'[die - 1]).join('');
+		const position = `${dfen} ${activeSeat === 'White' ? dice : dice.toLowerCase()}`;
+		return Engine.getLegalTurnTree(position, { rollPolicy: 'choice-2x2d6' });
+	};
+	current.lab.turn = {
+		phase: 'AwaitingPairChoice',
+		offers: [first, second],
+		selectedPairIndex: null,
+	};
+	current.lab.offerTrees = [tree(first), tree(second)];
+	return current;
+}
+
+function expectChoice(
+	send: ReturnType<typeof setup>['send'],
+	pairIndex: PairIndex,
+	...moves: string[]
+) {
+	expect(send).toHaveBeenCalledExactlyOnceWith({
+		LabCommand: {
+			commandId: expect.any(String),
+			expectedVersion: 7,
+			action: { SubmitChoiceTurn: { pairIndex, moves } },
+		},
+	});
+}
+
 afterEach(() => {
 	vi.useRealTimers();
 	vi.unstubAllGlobals();
 	vi.restoreAllMocks();
+});
+
+describe('Board-first pair choice', () => {
+	it.each([
+		{ next: 'd1e2', pairIndex: 0 },
+		{ next: 'f1e2', pairIndex: 1 },
+	] as const)(
+		'resolves e2e4 by the source of $next and sends one atomic turn',
+		({ next, pairIndex }) => {
+			const current = choice([1, 5], [1, 3]);
+			const { game, send } = setup(current);
+			expect(game.moves.filter((m) => m === 'e2e4')).toHaveLength(1);
+			game.move('e2e4');
+			game.accept(current, 'White');
+			expect(game.boardDfen.split(' ')[0]).toContain('/4P3/');
+			expect(game.moves).toHaveLength(9);
+			expect(game.moves).toEqual(expect.arrayContaining(['d1e2', 'f1e2']));
+			expect(game.canFinish).toBe(false);
+			game.finishTurn();
+			expect(send).not.toHaveBeenCalled();
+			game.move(next);
+			game.move(next);
+			expectChoice(send, pairIndex, 'e2e4', next);
+		},
+	);
+
+	it.each([
+		{ pairIndex: 1, moves: ['g1f3'] },
+		{ pairIndex: 0, moves: ['g1f3', 'h1g1'] },
+	] as const)('allows the short or long path $moves', ({ pairIndex, moves }) => {
+		const { game, send } = setup(choice([2, 4], [2, 3]));
+		game.move('g1f3');
+		expect(game.canFinish).toBe(true);
+		expect(game.moves).toEqual(['h1g1']);
+		expect(send).not.toHaveBeenCalled();
+		if (moves[1]) game.move(moves[1]);
+		else game.finishTurn();
+		game.finishTurn();
+		expectChoice(send, pairIndex, ...moves);
+	});
+
+	it('never mixes offers and restores both roots after undo', () => {
+		const { game, send } = setup(choice([1, 1], [2, 4]));
+		game.move('e2e4');
+		expect(game.moves).toContain('e4e5');
+		game.move('g1f3');
+		expect(game.draft).toEqual(['e2e4']);
+		expect(send).not.toHaveBeenCalled();
+		game.undoMove();
+		expect(game.boardDfen.split(' ')[0]).toBe(START.split(' ')[0]);
+		expect(game.moves).toEqual(expect.arrayContaining(['e2e4', 'g1f3']));
+		game.move('g1f3');
+		game.move('h1g1');
+		expectChoice(send, 1, 'g1f3', 'h1g1');
+	});
+
+	it('keeps the first index when two identical offers allow the same pawn twice', () => {
+		const { game, send } = setup(choice([1, 1], [1, 1]));
+		game.move('e2e4');
+		game.move('e4e5');
+		expectChoice(send, 0, 'e2e4', 'e4e5');
+	});
+
+	it('restricts black drafts to the active seat and uses the black dice', () => {
+		const current = choice([1, 5], [1, 3], START.replace(' w ', ' b '));
+		const { game, send } = setup(current);
+		expect(game.canMove).toBe(false);
+		game.accept(current, 'Black');
+		game.move('e7e5');
+		game.move('f8c5');
+		expectChoice(send, 1, 'e7e5', 'f8c5');
+	});
+
+	it('keeps a blocked offer available for a deliberate pass alongside a playable one', () => {
+		const { game, send } = setup(choice([5, 4], [1, 2]));
+		expect(game.moves).toContain('e2e4');
+		expect(game.offerPlayable(0)).toBe(false);
+		expect(game.canFinish).toBe(false);
+		expect(send).not.toHaveBeenCalled();
+		game.choosePair(0);
+		expect(send.mock.calls[0][0]).toMatchObject({
+			LabCommand: { action: { ChoosePair: { pairIndex: 0 } } },
+		});
+	});
+
+	it('submits a king capture immediately even when the remaining die could move', () => {
+		const { game, send } = setup(choice([2, 2], [6, 5], 'k7/8/8/8/8/8/8/Q3K3 w - - 0 1'));
+		game.move('a1a8');
+		expectChoice(send, 1, 'a1a8');
+	});
+
+	it('waits for the promotion piece before resolving a turn', () => {
+		const { game, send } = setup(choice([1, 1], [2, 2], '4k3/P7/8/8/8/8/8/4K3 w - - 0 1'));
+		game.move('a7a8');
+		expect(game.draft).toEqual([]);
+		expect(send).not.toHaveBeenCalled();
+		game.move('a7a8n');
+		expectChoice(send, 0, 'a7a8n');
+	});
+
+	it.each(['stale', 'resync'])('drops the local draft without replay on %s', (event) => {
+		const current = choice([2, 3], [2, 4]);
+		const { game, send } = setup(current);
+		game.move('g1f3');
+		if (event === 'stale') {
+			game.finishTurn();
+			const { LabCommand } = send.mock.calls[0][0] as CommandFrame;
+			game.frame({ LabRejected: { commandId: LabCommand.commandId, code: 'StaleVersion' } });
+		} else {
+			game.status(false);
+			game.finishTurn();
+			game.status(true, true);
+		}
+		game.accept(current, 'White');
+		expect(game.draft).toEqual([]);
+		expect(game.canFinish).toBe(false);
+		expect(game.moves).toContain('g1f3');
+		expect(send).toHaveBeenCalledTimes(event === 'stale' ? 1 : 0);
+	});
 });
 
 describe('LaboratoryGame', () => {

@@ -362,6 +362,26 @@ describe('laboratory API boundary', () => {
 		).toThrowError(LaboratoryError);
 	});
 
+	it('only accepts two well-formed offer trees at the pair choice stage', () => {
+		const lab = gameState('AwaitingPairChoice').lab;
+		const offerTrees = [{ e2e4: { f1b5: {} } }, {}];
+		expect(parseLabState({ ...lab, offerTrees }, rulesVersion).offerTrees).toEqual(offerTrees);
+		for (const bad of [
+			null,
+			[{}],
+			[{}, {}, {}],
+			[{ bogus: {} }, {}],
+			[{}, { e2e4: { f1b5: { a2a3: {} } } }],
+		]) {
+			expect(() => parseLabState({ ...lab, offerTrees: bad }, rulesVersion)).toThrow(
+				LaboratoryError,
+			);
+		}
+		expect(() =>
+			parseLabState({ ...gameState('AwaitingSecondRoll').lab, offerTrees }, rulesVersion),
+		).toThrow(LaboratoryError);
+	});
+
 	it('validates time controls and formats stable keys', () => {
 		expect(validTimeControl(timeControl)).toBe(true);
 		expect(validTimeControl({ Unlimited: {} })).toBe(true);

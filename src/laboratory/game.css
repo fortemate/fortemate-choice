@@ -1,35 +1,44 @@
 /* Gameplay uses the approved laboratory semantic palettes; no ordinary-site theme or layout state. */
-.lab-game-top {
-	display: flex;
-	justify-content: space-between;
-	align-items: baseline;
-	gap: 20px;
-	margin-bottom: 16px;
-}
-.lab-game-title {
-	font-family: Georgia, serif;
-	font-weight: 400;
-	font-size: 31px;
-	letter-spacing: -1px;
-	line-height: 1.2;
-}
-.lab-turn-label,
-.lab-fineprint {
-	font-size: 12px;
-	color: var(--lab-muted);
-	line-height: 1.6;
-}
 .lab-game-grid {
 	display: grid;
-	grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.88fr);
-	gap: 40px;
+	grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
+	gap: clamp(24px, 5vw, 72px);
 	align-items: center;
+	max-width: min(100%, max(830px, calc(165dvh - 275px)));
+	margin-inline: auto;
 }
 .lab-game-board-column {
 	min-width: 0;
-	max-width: min(100%, max(280px, calc(100dvh - 310px)));
+	max-width: min(100%, max(300px, calc(100dvh - 238px)));
 	width: 100%;
 	margin-inline: auto;
+}
+.lab-game-grid .lab-player {
+	gap: 10px;
+}
+.lab-player-mark {
+	width: 36px;
+	height: 36px;
+	background: var(--lab-board-light);
+	border: 1px solid var(--lab-line);
+	border-radius: 50%;
+	padding: 4px;
+}
+.lab-game-grid .lab-clock {
+	margin-left: auto;
+	font-weight: 550;
+	letter-spacing: -0.5px;
+}
+@media (min-width: 701px) {
+	.lab-at-board .lab-header {
+		min-height: 76px;
+	}
+	.lab-at-board main {
+		padding: 10px 0 16px;
+	}
+	.lab-at-board .lab-footer {
+		min-height: 48px;
+	}
 }
 .lab-game-rail {
 	min-width: 0;
@@ -47,7 +56,7 @@
 }
 .lab-action-panel h2 {
 	font-family: Georgia, serif;
-	font-size: 27px;
+	font-size: clamp(26px, 3vw, 36px);
 	font-weight: 400;
 	letter-spacing: -0.5px;
 	line-height: 1.15;
@@ -81,7 +90,8 @@
 	background: transparent;
 	color: var(--lab-ink);
 	text-align: left;
-	min-height: 136px;
+	min-height: 132px;
+	align-content: space-between;
 }
 .lab-pair-card:disabled {
 	opacity: 1;
@@ -100,17 +110,22 @@
 	justify-content: center;
 }
 .lab-pair-dice .lab-die {
+	background: var(--lab-panel);
 	width: clamp(26px, 4vw, 46px);
 	height: clamp(31px, 4.8vw, 51px);
 	border-radius: 7px;
+}
+:root[data-lab-theme='dark'] .lab-game-grid .lab-die {
+	background: var(--lab-board-light);
 }
 .lab-pair-dice .lab-die img {
 	width: 90%;
 	height: 90%;
 }
 .lab-pair-state {
-	font-size: 10px;
-	line-height: 1.45;
+	font-size: 12px;
+	line-height: 1.35;
+	font-weight: 550;
 	text-align: center;
 }
 .lab-pair-chosen {
@@ -247,20 +262,114 @@
 	outline-offset: -3px;
 	z-index: 1;
 }
-.lab-play-board .lab-square.lab-square-selected {
-	box-shadow: inset 0 0 0 4px var(--lab-board-ink);
+.lab-play-board .lab-square img {
+	position: relative;
+	width: 91%;
+	height: 91%;
+	margin: auto;
+}
+.lab-play-board .lab-square-recent {
+	background: color-mix(in srgb, var(--lab-board-light) 60%, #edc05a);
+}
+.lab-play-board .lab-square-selected {
+	background: #f2c65c;
+	box-shadow: inset 0 0 0 2px var(--lab-board-ink);
+}
+.lab-square-movable::before {
+	content: '';
+	position: absolute;
+	width: 14%;
+	aspect-ratio: 1;
+	border-radius: 50%;
+	background: #fcce61;
+	box-shadow: 0 0 0 1.5px #254439;
+	top: 9%;
+	right: 9%;
+}
+.lab-square-movable:hover {
+	background: #d6dc98;
 }
 .lab-square-destination::after {
 	content: '';
 	position: absolute;
-	width: 24%;
+	width: 31%;
 	aspect-ratio: 1;
-	border: 3px solid var(--lab-board-ink);
 	border-radius: 50%;
-	top: 38%;
-	left: 38%;
+	top: 50%;
+	left: 50%;
+	transform: translate(-50%, -50%);
 	pointer-events: none;
-	background: var(--lab-board-light);
+	background: #1b4e40cf;
+}
+.lab-square-capture::after {
+	width: 87%;
+	background: none;
+	border: 4px solid #aa5020;
+}
+.lab-square-destination:hover {
+	background: #ebcf7a;
+}
+.lab-action-head > span:first-child {
+	font-weight: 650;
+	letter-spacing: 0.11em;
+	text-transform: uppercase;
+}
+.lab-action-active > span:first-child {
+	color: var(--lab-action);
+}
+.lab-action-active > span:first-child::before {
+	content: '';
+	display: inline-block;
+	width: 8px;
+	height: 8px;
+	margin-right: 7px;
+	border-radius: 50%;
+	background: currentColor;
+}
+.lab-action-panel h2::first-letter {
+	text-transform: uppercase;
+}
+.lab-pair-card:enabled:hover,
+.lab-pair-highlight {
+	background: var(--lab-selection);
+	border-color: var(--lab-action);
+}
+.lab-pair-highlight .lab-pair-caption {
+	color: var(--lab-action);
+}
+.lab-pair-dice .lab-die-spent {
+	opacity: 0.35;
+	box-shadow: none;
+}
+.lab-pair-warning {
+	color: var(--lab-alert-ink);
+}
+.lab-pair-blocked {
+	background: var(--lab-alert);
+}
+.lab-direct-draft {
+	display: flex;
+	gap: 14px;
+	align-items: center;
+	flex-wrap: wrap;
+	border-top: 1px solid var(--lab-line);
+	padding-top: 10px;
+	font-size: 14px;
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+}
+.lab-direct-draft .lab-undo {
+	margin-left: auto;
+	display: flex;
+	align-items: center;
+	gap: 5px;
+}
+.lab-undo span {
+	font-size: 20px;
+}
+.lab-direct-draft .lab-finish {
+	width: auto;
+	justify-content: center;
 }
 .lab-promotion {
 	position: absolute;
@@ -295,17 +404,13 @@
 	}
 }
 @media (max-width: 700px) {
-	.lab-game-top {
-		margin-bottom: 7px;
-		gap: 10px;
+	.lab-surface.lab-at-board {
+		padding-inline: 12px;
 	}
-	.lab-game-title {
-		font-size: 18px;
-		letter-spacing: -0.3px;
-	}
-	.lab-turn-label {
-		font-size: 10px;
-		text-align: right;
+	.lab-player-mark {
+		width: 28px;
+		height: 28px;
+		padding: 3px;
 	}
 	.lab-game-grid {
 		grid-template-columns: 1fr;
@@ -316,14 +421,14 @@
 	}
 	.lab-game-grid .lab-player {
 		min-height: 43px;
-		padding: 7px 0;
+		padding: 4px 0;
 	}
 	.lab-game-grid .lab-seat-status {
 		display: none;
 	}
 	.lab-game-grid .lab-clock {
-		font-size: 22px;
-		padding: 7px 10px;
+		font-size: 21px;
+		padding: 5px 10px;
 		min-width: 76px;
 	}
 	.lab-action-panel {
@@ -348,8 +453,8 @@
 	.lab-pair-card,
 	.lab-pair-placeholder {
 		min-height: 84px;
-		padding: 7px 8px;
-		gap: 6px;
+		padding: 6px;
+		gap: 5px;
 		grid-template-columns: 1fr;
 		align-content: center;
 	}
@@ -367,15 +472,32 @@
 	}
 	.lab-pair-state {
 		grid-column: 1 / -1;
-		font-size: 9px;
-		line-height: 1.25;
+		font-size: 11px;
+		line-height: 1.2;
 	}
-	.lab-pair-state-idle {
+
+	.lab-pair-blocked .lab-pair-caption {
 		display: none;
 	}
 	.lab-pair-warning {
-		font-size: 10px;
+		font-size: 11px;
 	}
+	.lab-direct .lab-action-description {
+		display: block;
+		font-size: 12px;
+		line-height: 1.3;
+	}
+	.lab-game-grid .lab-direct-draft {
+		gap: 8px;
+		padding-top: 5px;
+	}
+	.lab-game-grid .lab-undo {
+		font-size: 12px;
+	}
+	.lab-game-grid .lab-finish {
+		padding-inline: 10px;
+	}
+
 	.lab-pair-cards-playing {
 		display: none;
 	}
@@ -425,13 +547,101 @@
 		gap: 8px;
 	}
 }
-@media (max-height: 520px) and (min-width: 620px) {
+/* Leave the choice to stop visible even on short touch screens. */
+@media (max-height: 745px) and (max-width: 619px) {
+	.lab-game-grid .lab-player {
+		min-height: 36px;
+		padding: 2px 0;
+	}
+	.lab-game-grid .lab-clock {
+		font-size: 18px;
+		padding: 4px 8px;
+	}
 	.lab-game-grid {
-		grid-template-columns: minmax(260px, 1fr) minmax(260px, 1fr);
-		align-items: start;
+		gap: 5px;
+	}
+	.lab-direct .lab-action-panel {
+		gap: 4px;
+		padding: 6px;
+	}
+	.lab-direct .lab-action-panel:has(.lab-direct-draft) .lab-action-description {
+		display: none;
+	}
+	.lab-direct .lab-pair-card {
+		padding: 4px;
+		gap: 3px;
+	}
+	.lab-game-grid .lab-direct-draft {
+		padding-top: 0;
+	}
+}
+@media (max-height: 520px) and (min-width: 620px) {
+	.lab-surface.lab-at-board {
+		max-width: 900px;
+		padding-inline: 16px;
+	}
+	.lab-at-board .lab-header {
+		min-height: 48px;
+	}
+	.lab-at-board .lab-brand {
+		padding: 2px 0;
+		font-size: 18px;
+	}
+	.lab-surface.lab-at-board main {
+		padding-top: 4px;
+	}
+	.lab-game-grid {
+		grid-template-columns: minmax(240px, 1fr) minmax(260px, 1.15fr);
+		gap: 16px;
+		align-items: center;
 	}
 	.lab-game-board-column {
-		max-width: 350px;
+		max-width: clamp(225px, calc(100dvh - 132px), 360px);
+	}
+	.lab-game-grid .lab-player {
+		min-height: 36px;
+		padding: 2px 0;
+	}
+	.lab-game-grid .lab-player-mark {
+		width: 26px;
+		height: 26px;
+		padding: 2px;
+	}
+	.lab-game-grid .lab-seat-status,
+	.lab-action-head,
+	.lab-game-grid .lab-action-description {
+		display: none;
+	}
+	.lab-game-grid .lab-clock {
+		font-size: 18px;
+		padding: 4px 8px;
+	}
+	.lab-game-rail {
+		gap: 4px;
+	}
+	.lab-action-panel {
+		padding: 10px;
+		gap: 8px;
+	}
+	.lab-action-panel h2 {
+		font-size: 22px;
+	}
+	.lab-pair-card,
+	.lab-pair-placeholder {
+		gap: 5px;
+		min-height: 86px;
+		padding: 6px;
+	}
+	.lab-pair-dice .lab-die {
+		width: 40px;
+		height: 40px;
+	}
+	.lab-game-grid .lab-direct-draft {
+		padding-top: 4px;
+	}
+	.lab-direct-draft .lab-finish {
+		min-height: 44px;
+		padding: 9px;
 	}
 }
 @media (prefers-reduced-motion: reduce) {

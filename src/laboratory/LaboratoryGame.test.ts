@@ -55,6 +55,71 @@ function model(turn: PublicTurn = choice, overrides: Record<string, unknown> = {
 }
 
 describe('LaboratoryGame screen', () => {
+	it('keeps a shared move local and offers both continuations with an undo action', async () => {
+		const undoMove = vi.fn();
+		const { game } = model(
+			{
+				...choice,
+				offers: [
+					[1, 5],
+					[1, 3],
+				],
+			},
+			{
+				branches: [
+					{ index: 0, dfen: dfen + ' Q', moves: ['d1e2'] },
+					{ index: 1, dfen: dfen + ' B', moves: ['f1e2'] },
+				],
+				draft: ['e2e4'],
+				moves: ['d1e2', 'f1e2'],
+				canMove: true,
+				undoMove,
+			},
+		);
+		render(LaboratoryGameScreen, { game });
+		expect(screen.getByRole('heading', { name: /queen or bishop/i })).toBeInTheDocument();
+		expect(screen.getByRole('button', { name: /^Pair 2:/ })).toBeDisabled();
+		expect(screen.queryByRole('button', { name: 'Finish turn' })).not.toBeInTheDocument();
+		const origin = screen.getByRole('gridcell', { name: /d1/i });
+		const undo = screen.getByRole('button', { name: 'Undo' });
+		await waitFor(() => expect(origin).toHaveFocus());
+		undo.focus();
+		const focus = vi.spyOn(origin, 'focus');
+		await fireEvent.click(undo);
+		await waitFor(() => expect(origin).toHaveFocus());
+		expect(focus).toHaveBeenLastCalledWith();
+		focus.mockRestore();
+		expect(undoMove).toHaveBeenCalledOnce();
+	});
+
+	it('identifies the shorter offer for keyboard and screen reader users', async () => {
+		const finishTurn = vi.fn();
+		const finishedBranch = { index: 1, dfen: dfen + ' B', moves: [] };
+		const { game } = model(
+			{
+				...choice,
+				offers: [
+					[2, 4],
+					[2, 3],
+				],
+			},
+			{
+				branches: [{ index: 0, dfen: dfen + ' R', moves: ['h1g1'] }, finishedBranch],
+				draft: ['g1f3'],
+				moves: ['h1g1'],
+				canMove: true,
+				canFinish: true,
+				finishedBranch,
+				finishTurn,
+			},
+		);
+		render(LaboratoryGameScreen, { game });
+		const finish = screen.getByRole('button', { name: 'Finish turn' });
+		expect(finish).toHaveAccessibleDescription('Finish with pair 2');
+		await fireEvent.click(finish);
+		expect(finishTurn).toHaveBeenCalledOnce();
+	});
+
 	it('keeps a selected square through a clock/state refresh with the same board', async () => {
 		const playing: PublicTurn = { ...choice, phase: 'PlayingSelectedPair', selectedPairIndex: 0 };
 		const props = () => model(playing, { canMove: true, moves: ['e2e4'] }).game;
