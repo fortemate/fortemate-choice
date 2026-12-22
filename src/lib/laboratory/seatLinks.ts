@@ -12,6 +12,7 @@ export interface SeatAccess {
 export interface RoomAccess {
 	mine: SeatAccess;
 	invitation?: SeatAccess;
+	hunter?: true;
 }
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -159,7 +160,8 @@ function decodeRoom(value: unknown, expectedGameId: string): RoomAccess | null {
 			return null;
 		}
 	}
-	return invitation ? { mine, invitation } : { mine };
+	if (invitation) return { mine, invitation };
+	return roomRecord.hunter === true ? { mine, hunter: true } : { mine };
 }
 
 export function saveRoomAccess(storage: Storage, room: RoomAccess): boolean {
@@ -186,6 +188,7 @@ export function saveRoomAccess(storage: Storage, room: RoomAccess): boolean {
 		const savedInvitation = invitation ?? existing?.invitation;
 		const savedRoom: RoomAccess = { mine };
 		if (savedInvitation) savedRoom.invitation = savedInvitation;
+		else if (room.hunter || existing?.hunter) savedRoom.hunter = true;
 		storage.setItem(key, JSON.stringify({ schemaVersion: SCHEMA_VERSION, room: savedRoom }));
 		return true;
 	} catch {

@@ -11,6 +11,7 @@ import type {
 	TimeControl,
 	GameMoves,
 } from '../live/liveTypes';
+import type { SeatAccess } from './seatLinks';
 import type { MoveTree } from '../moveTreeWalker';
 import type { CreationRequest, CreationResponse, PublicState, PublicTurn } from './protocol';
 
@@ -273,6 +274,50 @@ export class LaboratoryApi {
 		)
 			throw new LaboratoryError('incompatible');
 		return value as unknown as GameMoves;
+	}
+
+	get hunterEnabled(): boolean {
+		if (globalThis.location?.origin !== this.origin) return false;
+		if (import.meta.env.MODE === 'choice-rooms-release')
+			return import.meta.env.HUNTER_ENABLED === 'true' && this.origin.startsWith('https://');
+		return import.meta.env.MODE === 'choice-rooms' && this.origin === 'http://127.0.0.1:8791';
+	}
+
+	// Verify the human seat against the actual room before storing it.
+	async createHunter(seat: Seat): Promise<{ mine: SeatAccess; state: LaboratoryGameState }> {
+		if (!this.hunterEnabled || !isSeat(seat)) throw new LaboratoryError('unavailable');
+		const signal = AbortSignal.timeout(15000);
+		const hosted = import.meta.env.MODE === 'choice-rooms-release';
+		const endpoint = hosted
+			? new URL('/games/hunter/' + seat, this.origin)
+			: new URL('/games/' + seat, 'http://127.0.0.1:8792');
+		const response = await this.fetcher(endpoint, {
+			method: 'POST',
+			headers: { [hosted ? 'X-Choice-Hunter' : 'X-Choice-Preview']: '1' },
+			credentials: 'omit',
+			redirect: 'error',
+			referrerPolicy: 'no-referrer',
+			cache: 'no-store',
+			signal,
+		});
+		if (!response.ok) throw new LaboratoryError('unavailable');
+		const info: unknown = await response.json();
+		if (
+			!isRecord(info) ||
+			!isGameId(info.gameId) ||
+			!isToken(info.token) ||
+			info.seat !== seat ||
+			!isCommit(info.commit)
+		)
+			throw new LaboratoryError('incompatible');
+		const state = await this.state(info.gameId, signal);
+		if (
+			state.commit !== info.commit ||
+			!('Unlimited' in state.timeControl) ||
+			state.lab.turn.phase !== 'AwaitingPlayers'
+		)
+			throw new LaboratoryError('incompatible');
+		return { mine: { gameId: info.gameId, seat, token: info.token }, state };
 	}
 
 	async create(

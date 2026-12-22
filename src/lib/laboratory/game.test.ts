@@ -915,3 +915,66 @@ describe('LaboratoryGame', () => {
 		expect(game.tree).toBeNull();
 	});
 });
+
+describe('Hunter turn presentation', () => {
+	function play(first: DicePair, second: DicePair, moves: string[], hunter = true) {
+		vi.useFakeTimers();
+		const before = choice(first, second);
+		const { game, send } = setup(before);
+		game.accept(before, 'Black');
+		const rolled = START + ' ' + second.map((die) => 'PNBRQK'[die - 1]).join('');
+		const dfen = Engine.applyTurn(rolled, moves, { rollPolicy: 'choice-2x2d6' });
+		if (!dfen) throw new Error('Invalid Hunter fixture');
+		const after = state('AwaitingFirstRoll', {
+			activeSeat: 'Black',
+			version: before.version + 1,
+			dfen,
+			dicePending: false,
+		});
+		game.frame(
+			{ TurnPlayed: { v: after.version, seat: 'White', moves, fenAfter: after.dfen } },
+			hunter,
+		);
+		game.accept(after, 'Black');
+		return { game, after, send };
+	}
+
+	it('shows the chosen branch then each move for a second while blocking early rolls', () => {
+		const { game, after, send } = play([1, 5], [1, 3], ['e2e4', 'f1e2']);
+		expect(game.hunterStep).toMatchObject({ pair: 1, dfen: START, moves: [] });
+		expect(game.state?.dfen).toBe(after.dfen);
+		vi.advanceTimersByTime(1000);
+		expect(game.hunterStep?.moves).toEqual(['e2e4']);
+		expect(game.hunterStep?.dfen.split(' ')[0]).toBe(
+			'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR',
+		);
+		game.accept(after, 'Black');
+		vi.advanceTimersByTime(1000);
+		expect(game.hunterStep).toMatchObject({ dfen: after.dfen, moves: ['e2e4', 'f1e2'] });
+		game.rollDice();
+		expect(send).not.toHaveBeenCalled();
+		vi.advanceTimersByTime(1000);
+		expect(game.hunterStep).toBeNull();
+		expect(game.canAct).toBe(true);
+	});
+
+	it('matches the complete short path over a longer continuation and cancels on reset', () => {
+		const { game } = play([2, 4], [2, 3], ['g1f3']);
+		expect(game.hunterStep?.pair).toBe(1);
+		game.reset();
+		vi.runAllTimers();
+		expect(game.hunterStep).toBeNull();
+	});
+
+	it('holds the blocked offer for 1.5 seconds and never delays a friend', () => {
+		const { game } = play([1, 1], [3, 4], []);
+		expect(game.hunterStep).toMatchObject({ pair: 1, pass: true });
+		vi.advanceTimersByTime(1499);
+		expect(game.canAct).toBe(false);
+		vi.advanceTimersByTime(1);
+		expect(game.canAct).toBe(true);
+		const friend = play([1, 1], [3, 4], [], false);
+		expect(friend.game.hunterStep).toBeNull();
+		expect(friend.game.canAct).toBe(true);
+	});
+});

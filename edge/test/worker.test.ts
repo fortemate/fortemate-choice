@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { createHash, randomBytes } from 'node:crypto';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import worker, { ChoiceRoom } from '../worker.ts';
 import { newGame, variant, type Game } from '../game.ts';
@@ -34,7 +35,7 @@ class Endpoint {
 	}
 }
 
-function fixture() {
+function fixture(agentDigest = '0'.repeat(64)) {
 	const data = new Map<string, unknown>();
 	const sockets: Endpoint[] = [];
 	const setAlarm = vi.fn(async (_when: number) => {});
@@ -63,6 +64,7 @@ function fixture() {
 	const getByName = vi.fn((id: string) => (id === gameId ? room : { initialize }));
 	const env = {
 		ROOM_ORIGIN: origin,
+		HUNTER_SHA256: agentDigest,
 		ASSETS: { fetch: () => new Response('client') },
 		ROOMS: { getByName },
 	} as unknown as Parameters<typeof worker.fetch>[1];
@@ -507,3 +509,96 @@ it.each([true, false])(
 		);
 	},
 );
+
+it('rejects unauthorized Hunter requests and isolates the bot capability from the client', async () => {
+	const { request, room, getByName, initialize, sockets } = fixture();
+	const url = '/games/hunter/White';
+	const post = { method: 'POST', headers: { origin, 'X-Choice-Hunter': '1' } };
+	expect((await request(url, { method: 'POST' })).status).toBe(403);
+	expect((await request(url + '?id=extra', post)).status).toBe(400);
+	expect(
+		(await request('/games/hunter/agent', { headers: { origin, upgrade: 'websocket' } })).status,
+	).toBe(403);
+	expect((await request(url, { ...post, body: 'invalid' })).status).toBe(400);
+	expect((await room.startHunter('White', 'test')).status).toBe(503);
+	expect(initialize).not.toHaveBeenCalled();
+	const agent = new Endpoint();
+	agent.attachment = { agent: true };
+	sockets.push(agent);
+	getByName.mockReturnValueOnce(room);
+	const start = request(url, post);
+	await vi.waitFor(() => expect(agent.frames).toHaveLength(1));
+	const game = initialize.mock.calls[0][0];
+	const { gameId } = agent.frames[0] as { gameId: string };
+	expect(agent.frames[0]).toEqual({ gameId, seat: 'Black', token: game.tokens.Black });
+	room.webSocketMessage(agent.wire, JSON.stringify({ gameId, ready: true }));
+	const response = await start;
+	expect(response.headers.get('Cache-Control')).toBe('no-store');
+	expect(await response.json()).toEqual({
+		gameId,
+		seat: 'White',
+		token: game.tokens.White,
+		commit: game.commit,
+	});
+	expect((await room.startHunter('White', 'local')).status).toBe(429);
+});
+
+it('authenticates the agent before forwarding the upgrade without its credentials', async () => {
+	const key = randomBytes(32).toString('hex');
+	const { request, room, getByName, sockets } = fixture(
+		createHash('sha256').update(key).digest('hex'),
+	);
+	const path = '/games/hunter/agent';
+	const upgrade = { origin, upgrade: 'websocket' };
+	expect((await request(path, { headers })).status).toBe(426);
+	expect(
+		(await request(path, { headers: { ...upgrade, authorization: 'Bearer ' + '0'.repeat(64) } }))
+			.status,
+	).toBe(403);
+	expect((await request('/games/hunter/Black', { headers })).status).toBe(405);
+	expect((await request('/games/hunter/Black', { method: 'POST', headers })).status).toBe(400);
+	expect((await request('/games/hunter/other', { headers })).status).toBe(404);
+	const forward = vi
+		.spyOn(room, 'fetch')
+		.mockResolvedValueOnce(new Response(null, { status: 101 }));
+	getByName.mockReturnValueOnce(room);
+	expect(
+		(await request(path, { headers: { ...upgrade, authorization: 'Bearer ' + key } })).status,
+	).toBe(101);
+	expect(forward).toHaveBeenCalledWith(origin + path, { headers: { Upgrade: 'websocket' } });
+	forward.mockRestore();
+	const connect = () => room.fetch(new Request(origin + path, { headers: upgrade }));
+	expect((await connect()).status).toBe(101);
+	const first = sockets[0].wire;
+	expect(first.deserializeAttachment()).toEqual({ agent: true });
+	await connect();
+	expect(first.close).toHaveBeenCalledWith(1000);
+	const second = sockets[1].wire;
+	const send = vi.spyOn(second, 'send').mockImplementation(() => {});
+	room.webSocketMessage(second, 'ping');
+	expect(send).toHaveBeenCalledWith('pong');
+	room.webSocketMessage(second, '{}');
+	expect(second.close).toHaveBeenCalledWith(1008);
+});
+
+it('never returns a seat when the agent fails, times out or disconnects', async () => {
+	vi.useFakeTimers();
+	const { room, sockets, initialize } = fixture();
+	const agent = new Endpoint();
+	agent.attachment = { agent: true };
+	sockets.push(agent);
+	initialize.mockReturnValueOnce(false);
+	expect((await room.startHunter('Black', 'first')).status).toBe(503);
+	const pending = room.startHunter('Black', 'second');
+	await vi.advanceTimersByTimeAsync(10000);
+	expect((await pending).status).toBe(503);
+	const retry = room.startHunter('Black', 'second');
+	await vi.advanceTimersByTimeAsync(0);
+	room.webSocketClose(agent.wire);
+	expect((await retry).status).toBe(503);
+	vi.spyOn(agent.wire, 'send').mockImplementationOnce(() => {
+		throw new Error('closed');
+	});
+	expect((await room.startHunter('Black', 'third')).status).toBe(503);
+	expect(vi.getTimerCount()).toBe(0);
+});

@@ -448,3 +448,81 @@ describe('laboratory API boundary', () => {
 		expect(badOriginError.message).not.toContain('private-password');
 	});
 });
+
+describe('Hunter games', () => {
+	const local = 'http://127.0.0.1:8791';
+	const mine = { gameId, seat: 'Black', token: 'test-human-seat' };
+	const waiting = { ...gameState(), timeControl: { Unlimited: {} }, clocks: null };
+	afterEach(() => vi.unstubAllEnvs());
+
+	it('uses the same HTTPS origin for hosted games only when enabled', async () => {
+		const origin = 'https://choice.example.test';
+		vi.stubEnv('MODE', 'choice-rooms-release');
+		vi.stubGlobal('location', { origin });
+		const { fetcher, requests } = createFetcher(
+			jsonResponse({ ...mine, commit }),
+			jsonResponse(waiting),
+		);
+		const api = new LaboratoryApi(origin, rulesVersion, fetcher);
+		await expectCode(api.createHunter('Black'), 'unavailable');
+		vi.stubEnv('HUNTER_ENABLED', 'true');
+		const result = await api.createHunter('Black');
+		expect(result).toEqual({ mine, state: waiting });
+		expect(requests.map((r) => String(r.input))).toEqual([
+			origin + '/games/hunter/Black',
+			origin + '/games/' + gameId,
+		]);
+		expect(requests[0].init?.headers).toEqual({ 'X-Choice-Hunter': '1' });
+	});
+
+	it.each([
+		['choice-rooms-release', local, local],
+		['choice-rooms', 'https://choice.example.test', local],
+		['choice-rooms', local, 'https://choice.example.test'],
+	])('does not contact the bridge in %s from %s with API %s', async (mode, browser, api) => {
+		vi.stubEnv('MODE', mode);
+		vi.stubGlobal('location', { origin: browser });
+		const { fetcher, requests } = createFetcher();
+		await expectCode(
+			new LaboratoryApi(api, rulesVersion, fetcher).createHunter('Black'),
+			'unavailable',
+		);
+		expect(requests).toHaveLength(0);
+	});
+
+	it('requests only the chosen color, then verifies the local room independently', async () => {
+		vi.stubEnv('MODE', 'choice-rooms');
+		vi.stubGlobal('location', { origin: local });
+		const { fetcher, requests } = createFetcher(
+			jsonResponse({ ...mine, commit }),
+			jsonResponse(waiting),
+		);
+		const result = await new LaboratoryApi(local, rulesVersion, fetcher).createHunter('Black');
+		expect(result).toEqual({ mine, state: waiting });
+		expect(requests.map((r) => String(r.input))).toEqual([
+			'http://127.0.0.1:8792/games/Black',
+			local + '/games/' + gameId,
+		]);
+		expect(requests[0].init).toMatchObject({
+			method: 'POST',
+			credentials: 'omit',
+			redirect: 'error',
+			headers: { 'X-Choice-Preview': '1' },
+		});
+		expect(requests[0].init?.body).toBeUndefined();
+	});
+
+	it.each([
+		[{ ...mine, commit, seat: 'White' }, waiting],
+		[{ ...mine, commit: '01'.repeat(32) }, waiting],
+		[{ ...mine, commit }, gameState()],
+	])('rejects a mismatched seat, commitment or clock', async (response, state) => {
+		vi.stubEnv('MODE', 'choice-rooms');
+		vi.stubGlobal('location', { origin: local });
+		const { fetcher } = createFetcher(jsonResponse(response), jsonResponse(state));
+		await expectCode(
+			new LaboratoryApi(local, rulesVersion, fetcher).createHunter('Black'),
+			'incompatible',
+		);
+	});
+});
