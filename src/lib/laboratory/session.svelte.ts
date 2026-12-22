@@ -205,7 +205,11 @@ export class LaboratorySession {
 			this.candidate = null;
 			this.connect();
 		} else if (route.kind === 'board' && route.access) {
-			this.access = { mine: route.access };
+			// A board fragment can restore presentation only. Seat verification is unchanged.
+			this.access =
+				route.hunter && this.api.hunterEnabled && 'Unlimited' in state.timeControl
+					? { mine: route.access, hunter: true }
+					: { mine: route.access };
 			this.game.accept(this.state!, this.access.mine.seat);
 			this.connect();
 		}
@@ -309,6 +313,7 @@ export class LaboratorySession {
 		const url = new SvelteURL(buildLabBoardUrl(this.window.origin, this.access.mine));
 		// Until the socket authenticates, keep the fragment so a refresh cannot lose this capability.
 		if (this.retained(this.access.mine.gameId) && this.persisted) url.hash = '';
+		else if (this.access.hunter) url.hash += '&hunter=1';
 		this.window.navigate(url.toString(), false);
 		this.route = { kind: 'board', gameId: this.access.mine.gameId, access: this.access.mine };
 		this.error = null;

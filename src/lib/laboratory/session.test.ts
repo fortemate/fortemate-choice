@@ -283,6 +283,27 @@ describe('laboratory session', () => {
 		reloaded.destroy();
 	});
 
+	it('recovers the Hunter board on a cold reload without session storage', async () => {
+		const window = makeWindow();
+		window.environment.storage = null;
+		const state = { ...gameState(), timeControl: { Unlimited: {} }, clocks: null };
+		const { api } = makeApi(state);
+		vi.spyOn(api, 'hunterEnabled', 'get').mockReturnValue(true);
+		vi.spyOn(api, 'createHunter').mockResolvedValue({ mine: white, state });
+		const session = new LaboratorySession(api, window.environment);
+		await session.createHunter('White');
+		connectionCallbacks().onStatus('open');
+		expect(window.currentUrl().search).toBe('');
+		expect(window.currentUrl().hash).toContain('&hunter=1');
+		session.destroy();
+		const reloaded = new LaboratorySession(api, window.environment);
+		await reloaded.open();
+		expect(reloaded.access).toEqual({ mine: white, hunter: true });
+		expect(reloaded.invitationUrl).toBeNull();
+		expect(api.createHunter).toHaveBeenCalledTimes(1);
+		reloaded.destroy();
+	});
+
 	it('coalesces create double-clicks while the first API request is pending', async () => {
 		const window = makeWindow();
 		const { api, createSpy } = makeApi();

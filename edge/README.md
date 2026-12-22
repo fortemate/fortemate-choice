@@ -24,8 +24,10 @@ Do not deploy the local build or reuse its output for any other mode.
 
 ## Hunter games
 
-The `choice-rooms` build at the exact loopback origin uses the local opponent bridge
-on port 8792 alongside the preview. Choose your color and
+The `choice-rooms` build at the exact loopback origin requires a separate Hunter Choice
+checkout for bot games. In that checkout, install its pinned tools with `mise install`
+and run `mise run bridge` in a second terminal. Leave the bridge running on port 8792
+alongside the preview. Choose your color and
 press the button to enter an unrated game without a clock. The bridge creates the room,
 joins the opposite seat and returns only the human seat and the room commitment. The
 ordinary invite flow remains available when the bridge is offline. At the end of a game,
@@ -37,7 +39,8 @@ bearer key, excluding its trailing newline. Keep the key on the agent host. Rele
 matching `HUNTER_SHA256` text binding and client assets together. Omit the build variable
 to disable hosted Hunter. Never put the key in client settings or a URL.
 
-The agent opens an outbound authenticated WebSocket to `/games/hunter/agent`. A named
+The agent opens an outbound WebSocket to `/games/hunter/agent`. Its handshake must send
+`Origin` equal to `ROOM_ORIGIN` and the bearer key in the `Authorization` header. A named
 object in the existing room namespace handles start requests only. It hands the agent
 the opposite seat and releases the player's seat after the agent confirms joining.
 Game traffic uses the regular room protocol. The lobby keeps no persistent seat records.

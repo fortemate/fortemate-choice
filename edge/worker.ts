@@ -163,6 +163,7 @@ export class ChoiceRoom extends DurableObject<Bindings> {
 	// Only the lobby receives agent connections. A timed-out start never returns a seat.
 	private readonly pending = new Map<string, (ok: boolean) => void>();
 	private readonly recent = new Map<string, number>();
+	private starting = 0;
 
 	private disconnectAgent() {
 		for (const finish of this.pending.values()) finish(false);
@@ -173,9 +174,18 @@ export class ChoiceRoom extends DurableObject<Bindings> {
 		if (!agent) return error(503);
 		const now = Date.now();
 		for (const [ip, until] of this.recent) if (until <= now) this.recent.delete(ip);
-		if (this.recent.has(client) || this.recent.size >= 12 || this.pending.size >= 6)
-			return error(429);
+		if (this.recent.has(client) || this.recent.size >= 12 || this.starting >= 6) return error(429);
 		this.recent.set(client, now + 2500);
+		// Reserve before the room RPC, which can interleave with other starts.
+		this.starting++;
+		try {
+			return await this.joinHunter(agent, seat, now);
+		} finally {
+			this.starting--;
+		}
+	}
+
+	private async joinHunter(agent: WebSocket, seat: Seat, now: number) {
 		const gameId = crypto.randomUUID();
 		const game = newGame({ Unlimited: {} }, now);
 		const room = this.env.ROOMS.getByName(gameId) as DurableObjectStub<ChoiceRoom>;
@@ -333,7 +343,7 @@ export class ChoiceRoom extends DurableObject<Bindings> {
 		const seat = opposite(caller);
 		return json({ phase: 'created', gameId: next.id, seat, token: next.game.tokens[seat] });
 	}
-	async fetch(request: Request) {
+	fetch(request: Request) {
 		if (new URL(request.url).pathname === agentPath) {
 			this.disconnectAgent();
 			for (const old of this.ctx.getWebSockets('hunter')) old.close(1000);

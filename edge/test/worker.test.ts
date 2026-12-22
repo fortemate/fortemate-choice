@@ -558,9 +558,7 @@ it('authenticates the agent before forwarding the upgrade without its credential
 	expect((await request('/games/hunter/Black', { headers })).status).toBe(405);
 	expect((await request('/games/hunter/Black', { method: 'POST', headers })).status).toBe(400);
 	expect((await request('/games/hunter/other', { headers })).status).toBe(404);
-	const forward = vi
-		.spyOn(room, 'fetch')
-		.mockResolvedValueOnce(new Response(null, { status: 101 }));
+	const forward = vi.spyOn(room, 'fetch').mockReturnValueOnce(new Response(null, { status: 101 }));
 	getByName.mockReturnValueOnce(room);
 	expect(
 		(await request(path, { headers: { ...upgrade, authorization: 'Bearer ' + key } })).status,
@@ -579,6 +577,22 @@ it('authenticates the agent before forwarding the upgrade without its credential
 	expect(send).toHaveBeenCalledWith('pong');
 	room.webSocketMessage(second, '{}');
 	expect(second.close).toHaveBeenCalledWith(1008);
+});
+
+it('counts initializing rooms toward the start limit and releases all failed reservations', async () => {
+	const { room, sockets, initialize } = fixture();
+	const agent = new Endpoint();
+	agent.attachment = { agent: true };
+	sockets.push(agent);
+	const init = Promise.withResolvers<boolean>();
+	initialize.mockReturnValue(init.promise);
+	const starts = Array.from({ length: 6 }, (_, index) => room.startHunter('White', String(index)));
+	expect((await room.startHunter('Black', 'overflow')).status).toBe(429);
+	expect(initialize).toHaveBeenCalledTimes(6);
+	init.resolve(false);
+	expect((await Promise.all(starts)).map((r) => r.status)).toEqual(Array(6).fill(503));
+	expect((await room.startHunter('White', 'retry')).status).toBe(503);
+	expect(initialize).toHaveBeenCalledTimes(7);
 });
 
 it('never returns a seat when the agent fails, times out or disconnects', async () => {

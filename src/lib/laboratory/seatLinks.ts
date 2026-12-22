@@ -75,7 +75,7 @@ export function buildLabBoardUrl(origin: string, access: SeatAccess): string {
 
 export type LabLocation =
 	| { kind: 'home' }
-	| { kind: 'invite' | 'board'; gameId: string; access: SeatAccess | null }
+	| { kind: 'invite' | 'board'; gameId: string; access: SeatAccess | null; hunter?: true }
 	| { kind: 'invalid' };
 
 function hasDuplicateOrInvalidParams(params: URLSearchParams, allowed: Set<string>): boolean {
@@ -107,7 +107,10 @@ export function parseLabLocation(url: URL): LabLocation {
 		return { kind: 'invalid' };
 	}
 	const params = new URLSearchParams(fragment);
-	if (hasDuplicateOrInvalidParams(params, new Set(['token', 'as']))) return { kind: 'invalid' };
+	const allowed = new Set(['token', 'as']);
+	if (match[1] === 'game' && params.get('hunter') === '1' && params.has('token'))
+		allowed.add('hunter');
+	if (hasDuplicateOrInvalidParams(params, allowed)) return { kind: 'invalid' };
 	return locationWithAccess(match[1] === 'invite' ? 'invite' : 'board', gameId, params);
 }
 
@@ -133,6 +136,7 @@ function locationWithAccess(
 		kind,
 		gameId,
 		access: { gameId, seat: as === 'white' ? 'White' : 'Black', token },
+		...(params.has('hunter') ? { hunter: true as const } : {}),
 	};
 }
 
