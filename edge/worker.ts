@@ -1,3 +1,5 @@
+import { createHash, timingSafeEqual } from 'node:crypto';
+import { Buffer } from 'node:buffer';
 import { DurableObject } from 'cloudflare:workers';
 import type { InferEnv } from 'cf/config';
 import type { roomConfig } from './config';
@@ -32,6 +34,32 @@ const error = (status: number) =>
 const json = (value: unknown) => privateResponse(Response.json(value), 'GET');
 const route = /^\/games\/([0-9a-f-]+)(?:\/(ws|moves|transcript|rematch))?$/;
 const encoder = new TextEncoder();
+const agentPath = '/games/hunter/agent';
+const hunterRoute = /^\/games\/hunter\/(White|Black)$/;
+
+async function hunter(request: Request, env: Bindings, path: string) {
+	const seat = hunterRoute.exec(path)?.[1];
+	if (!seat && path !== agentPath) return error(404);
+	if (request.headers.get('Origin') !== env.ROOM_ORIGIN) return error(403);
+	if (!/^[a-f0-9]{64}$/.test(env.HUNTER_SHA256)) return error(503);
+	// This name is outside the UUID space accepted by public game routes.
+	const lobby = env.ROOMS.getByName('hunter-lobby') as DurableObjectStub<ChoiceRoom>;
+	if (path === agentPath) {
+		if (request.method !== 'GET' || request.headers.get('Upgrade')?.toLowerCase() !== 'websocket')
+			return error(426);
+		const key = /^Bearer ([a-f0-9]{64})$/.exec(request.headers.get('Authorization') ?? '')?.[1];
+		if (!key) return error(403);
+		const digest = createHash('sha256').update(key).digest();
+		if (!timingSafeEqual(digest, Buffer.from(env.HUNTER_SHA256, 'hex'))) return error(403);
+		return lobby.fetch(request.url, { headers: { Upgrade: 'websocket' } });
+	}
+	if (request.method !== 'POST') return error(405);
+	if (request.headers.has('Upgrade') || request.headers.get('X-Choice-Hunter') !== '1')
+		return error(400);
+	if (request.body && !(await request.body.getReader().read()).done) return error(400);
+	return lobby.startHunter(seat as Seat, request.headers.get('CF-Connecting-IP') ?? 'local');
+}
+
 async function bodyOf(request: Request) {
 	if (!request.body || request.headers.get('Content-Type')?.split(';')[0] !== 'application/json')
 		return;
@@ -73,6 +101,7 @@ export default {
 		if (url.pathname !== '/games' && !url.pathname.startsWith('/games/'))
 			return client.fetch(request, { ASSETS: env.ASSETS });
 		if (/[?#]/.test(url.href)) return error(400);
+		if (url.pathname.startsWith('/games/hunter/')) return hunter(request, env, url.pathname);
 		const match = route.exec(url.pathname);
 		const create = url.pathname === '/games';
 		if (!create && (!match || !uuid.test(match[1]))) return error(404);
@@ -109,7 +138,7 @@ export default {
 	},
 };
 
-type Link = { seat: Seat } | { until: number };
+type Link = { seat: Seat } | { until: number } | { agent: true };
 type Receipt = { fingerprint: string; appliedVersion: number };
 type Successor = { id: string; game: Game };
 const link = (ws: WebSocket): Link => ws.deserializeAttachment();
@@ -131,6 +160,56 @@ function decode(message: string | ArrayBuffer, limit: number): unknown {
 }
 
 export class ChoiceRoom extends DurableObject<Bindings> {
+	// Only the lobby receives agent connections. A timed-out start never returns a seat.
+	private readonly pending = new Map<string, (ok: boolean) => void>();
+	private readonly recent = new Map<string, number>();
+	private starting = 0;
+
+	private disconnectAgent() {
+		for (const finish of this.pending.values()) finish(false);
+	}
+
+	async startHunter(seat: Seat, client: string) {
+		const agent = this.ctx.getWebSockets('hunter').find((ws) => ws.readyState === WebSocket.OPEN);
+		if (!agent) return error(503);
+		const now = Date.now();
+		for (const [ip, until] of this.recent) if (until <= now) this.recent.delete(ip);
+		if (this.recent.has(client) || this.recent.size >= 12 || this.starting >= 6) return error(429);
+		this.recent.set(client, now + 2500);
+		// Reserve before the room RPC, which can interleave with other starts.
+		this.starting++;
+		try {
+			return await this.joinHunter(agent, seat, now);
+		} finally {
+			this.starting--;
+		}
+	}
+
+	private async joinHunter(agent: WebSocket, seat: Seat, now: number) {
+		const gameId = crypto.randomUUID();
+		const game = newGame({ Unlimited: {} }, now);
+		const room = this.env.ROOMS.getByName(gameId) as DurableObjectStub<ChoiceRoom>;
+		if ((await room.initialize(game)) !== true || agent.readyState !== WebSocket.OPEN)
+			return error(503);
+		const bot = opposite(seat);
+		const ready = await new Promise<boolean>((resolve) => {
+			const finish = (ok: boolean) => {
+				clearTimeout(timer);
+				this.pending.delete(gameId);
+				resolve(ok);
+			};
+			const timer = setTimeout(() => finish(false), 10000);
+			this.pending.set(gameId, finish);
+			try {
+				send(agent, { gameId, seat: bot, token: game.tokens[bot] });
+			} catch {
+				finish(false);
+			}
+		});
+		return ready
+			? json({ gameId, commit: game.commit, seat, token: game.tokens[seat] })
+			: error(503);
+	}
 	private get kv() {
 		return this.ctx.storage.kv;
 	}
@@ -264,7 +343,15 @@ export class ChoiceRoom extends DurableObject<Bindings> {
 		const seat = opposite(caller);
 		return json({ phase: 'created', gameId: next.id, seat, token: next.game.tokens[seat] });
 	}
-	async fetch() {
+	fetch(request: Request) {
+		if (new URL(request.url).pathname === agentPath) {
+			this.disconnectAgent();
+			for (const old of this.ctx.getWebSockets('hunter')) old.close(1000);
+			const [browser, agent] = Object.values(new WebSocketPair());
+			this.ctx.acceptWebSocket(agent, ['hunter']);
+			agent.serializeAttachment({ agent: true });
+			return new Response(null, { status: 101, webSocket: browser });
+		}
 		const now = Date.now(),
 			g = this.load(now);
 		if (!g) return error(404);
@@ -363,6 +450,8 @@ export class ChoiceRoom extends DurableObject<Bindings> {
 	}
 	webSocketClose(ws: WebSocket) {
 		const l = link(ws);
+		if (l && 'agent' in l && !this.connected().some((other) => other !== ws))
+			this.disconnectAgent();
 		if (!l || !('seat' in l)) return;
 		const now = Date.now();
 		const g = this.load(now);
@@ -390,10 +479,22 @@ export class ChoiceRoom extends DurableObject<Bindings> {
 		}
 	}
 	webSocketMessage(ws: WebSocket, message: string | ArrayBuffer) {
+		const l = link(ws);
+		if ('agent' in l) {
+			if (message === 'ping') return ws.send('pong');
+			const ack = decode(message, 256);
+			if (
+				exact(ack, 'gameId', 'ready') &&
+				typeof ack.gameId === 'string' &&
+				typeof ack.ready === 'boolean'
+			)
+				this.pending.get(ack.gameId)?.(ack.ready);
+			else ws.close(1008);
+			return;
+		}
 		const now = Date.now(),
 			g = this.load(now);
 		if (!g) return ws.close(1008);
-		const l = link(ws);
 		if ('until' in l) {
 			const frame = decode(message, 1024);
 			if (

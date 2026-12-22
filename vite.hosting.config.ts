@@ -45,6 +45,12 @@ export function hostingConfig(context: ConfigEnv) {
 	const client = laboratoryConfig(context, apiOrigin);
 	return {
 		...client,
+		define: {
+			...client.define,
+			'import.meta.env.HUNTER_ENABLED': JSON.stringify(
+				String(releaseRooms && /^[a-f0-9]{64}$/.test(env.CHOICE_HUNTER_SHA256 ?? '')),
+			),
+		},
 		root: repoRoot,
 		plugins: [
 			...client.plugins,

@@ -19,6 +19,9 @@
 	let bootError = $state<JourneyError | null>(null);
 	let appearance = $state<AppearancePreference>('system');
 	let appearanceController: AppearanceController | undefined;
+	const hunterEnabled = $derived(api.hunterEnabled);
+	const againstHunter = $derived(hunterEnabled && session?.access?.hunter === true);
+	let startingHunter = $state(false);
 	let selectedTime = $state(3);
 	let selectedColor = $state<Seat | 'random'>('random');
 	let rulesOpen = $state(false);
@@ -105,6 +108,8 @@
 	}
 	function errorTitle(error: JourneyError | null): string {
 		switch (error) {
+			case 'hunter':
+				return m.laboratory_hunter_error();
 			case 'expired':
 				return m.laboratory_closed_title();
 			case 'occupied':
@@ -121,6 +126,8 @@
 	}
 	function errorBody(error: JourneyError | null): string {
 		switch (error) {
+			case 'hunter':
+				return m.laboratory_hunter_retry();
 			case 'expired':
 				return m.laboratory_closed_body();
 			case 'occupied':
@@ -140,6 +147,13 @@
 		const scroller = document.scrollingElement ?? document.documentElement;
 		scroller.scrollTop = 0;
 		heading?.focus({ preventScroll: true });
+	}
+	async function playHunter(): Promise<void> {
+		if (!session || session.pending) return;
+		startingHunter = true;
+		await session.createHunter(selectedColor);
+		startingHunter = false;
+		if (session.route.kind === 'board') await focusHeading();
 	}
 	async function create(): Promise<void> {
 		copied = false;
@@ -221,7 +235,10 @@
 
 <svelte:head>
 	<title>{m.laboratory_page_title()}</title>
-	<meta name="description" content={m.laboratory_page_description()} />
+	<meta
+		name="description"
+		content={hunterEnabled ? m.laboratory_hunter_lead() : m.laboratory_page_description()}
+	/>
 </svelte:head>
 
 <div class="lab-surface" class:lab-at-board={session?.route.kind === 'board'}>
@@ -276,7 +293,7 @@
 					<h1 class="lab-display" bind:this={heading} tabindex="-1">
 						{m.laboratory_hero_first()}<br /><em>{m.laboratory_hero_second()}</em>
 					</h1>
-					<p class="lab-lead">{m.laboratory_lead()}</p>
+					<p class="lab-lead">{hunterEnabled ? m.laboratory_hunter_lead() : m.laboratory_lead()}</p>
 					<div class="lab-art" aria-hidden="true">
 						<div class="lab-art-pair">
 							<span class="lab-die"><img src="/pieces/cburnett/wP.svg" alt="" /></span><span
@@ -297,6 +314,7 @@
 				</section>
 				<form
 					class="lab-form"
+					class:lab-preview-form={hunterEnabled}
 					onsubmit={(event) => {
 						event.preventDefault();
 						void create();
@@ -309,6 +327,52 @@
 						</div>
 						<p class="lab-mode-desc">{m.laboratory_mode_description()}</p>
 					</div>
+					{#snippet colorPicker()}
+						<fieldset disabled={session?.pending}>
+							<legend>{m.laboratory_your_color()}</legend>
+							<div class="lab-color-grid">
+								{#each colors as color (color)}<button
+										type="button"
+										class="lab-option lab-color-option"
+										aria-pressed={selectedColor === color}
+										onclick={() => (selectedColor = color)}
+									>
+										{#if color === 'random'}<span aria-hidden="true">⇄</span>{:else}<img
+												src={`/pieces/cburnett/${color === 'White' ? 'w' : 'b'}K.svg`}
+												alt=""
+											/>{/if}{colorName(color)}{#if selectedColor === color}<span
+												class="lab-option-check"
+												aria-hidden="true"
+											>
+												✓
+											</span>{/if}
+									</button>{/each}
+							</div>
+						</fieldset>
+					{/snippet}
+					{#if hunterEnabled}
+						{@render colorPicker()}
+						<div>
+							<button
+								type="button"
+								class="lab-primary lab-hunter"
+								onclick={playHunter}
+								disabled={session.pending}
+								aria-describedby="hunter-time"
+							>
+								<img src="/pieces/cburnett/wN.svg" width="28" height="28" alt="" />
+								{startingHunter ? m.laboratory_hunter_connect() : m.laboratory_hunter_play()}
+								<span aria-hidden="true" id="hunter-time">{m.laboratory_unlimited()}</span>
+							</button>
+							{#if displayError === 'hunter'}
+								<div class="lab-alert" role="alert">
+									<strong>{errorTitle(displayError)}</strong>
+									<p>{errorBody(displayError)}</p>
+								</div>
+							{/if}
+						</div>
+						<div class="lab-friend-divider">{m.laboratory_hunter_divider()}</div>
+					{/if}
 					<fieldset disabled={session.pending}>
 						<legend>{m.laboratory_time_control()}</legend>
 						<div class="lab-time-grid">
@@ -335,38 +399,21 @@
 								: m.laboratory_unlimited_description()}
 						</p>
 					</fieldset>
-					<fieldset disabled={session.pending}>
-						<legend>{m.laboratory_your_color()}</legend>
-						<div class="lab-color-grid">
-							{#each colors as color (color)}<button
-									type="button"
-									class="lab-option lab-color-option"
-									aria-pressed={selectedColor === color}
-									onclick={() => (selectedColor = color)}
-								>
-									{#if color === 'random'}<span aria-hidden="true">⇄</span>{:else}<img
-											src={`/pieces/cburnett/${color === 'White' ? 'w' : 'b'}K.svg`}
-											alt=""
-										/>{/if}{colorName(color)}{#if selectedColor === color}<span
-											class="lab-option-check"
-											aria-hidden="true"
-										>
-											✓
-										</span>{/if}
-								</button>{/each}
-						</div>
-					</fieldset>
-					{#if displayError}<div class="lab-alert" role="alert">
+					{#if !hunterEnabled}{@render colorPicker()}{/if}
+					{#if displayError && displayError !== 'hunter'}<div class="lab-alert" role="alert">
 							<strong>{errorTitle(displayError)}</strong>
 							<p>{errorBody(displayError)}</p>
 						</div>{/if}
 					<div>
-						<button class="lab-primary" type="submit" disabled={session.pending}>
-							{session.pending ? m.laboratory_creating() : m.laboratory_create()}<span
-								aria-hidden="true"
-							>
-								→
-							</span>
+						<button
+							class="lab-primary"
+							class:lab-invite-button={hunterEnabled}
+							type="submit"
+							disabled={session.pending}
+						>
+							{session.pending && !startingHunter
+								? m.laboratory_creating()
+								: m.laboratory_create()}<span aria-hidden="true"> → </span>
 						</button>
 						<p class="lab-under-button">{m.laboratory_private()}</p>
 					</div>
@@ -517,8 +564,14 @@
 					</aside>
 				</div>
 			{:else if session.started || session.ended}
-				<LaboratoryGame game={session.game} />
-				<LaboratoryReview {api} {session} />
+				<LaboratoryGame game={session.game} hunter={againstHunter} />
+				{#if !session.game.hunterStep}<LaboratoryReview
+						{api}
+						{session}
+						hunter={againstHunter}
+					/>{/if}
+			{:else if againstHunter}
+				<div class="lab-loading" role="status">{m.laboratory_hunter_connect()}</div>
 			{:else}
 				<div class="lab-board-layout">
 					<section class="lab-board-column">
@@ -590,7 +643,9 @@
 		{/if}
 	</main>
 	<footer class="lab-footer">
-		<span>{m.laboratory_footer()}</span><span>{m.laboratory_unrated()}</span>
+		<span>{m.laboratory_footer()}</span><span>
+			{hunterEnabled ? m.laboratory_hunter_footer() : m.laboratory_unrated()}
+		</span>
 	</footer>
 	<div class="lab-sr" role="status" aria-live="polite">{announcement}</div>
 </div>

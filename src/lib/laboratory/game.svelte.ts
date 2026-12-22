@@ -31,6 +31,37 @@ export function diceIn(dfen: string): number[] {
 type Send = (command: CommandFrame | ClientCommand) => boolean;
 type RollIntent = { gameId: string; seat: Seat; version: number; first: boolean };
 
+// Presentation only. The room still commits the whole turn in one version.
+type HunterTurn = { version: number; moves: string[]; fenAfter: string };
+type HunterStep = {
+	before: LaboratoryGameState;
+	pair: PairIndex;
+	dfen: string;
+	moves: string[];
+	pass: boolean;
+};
+
+function hunterSteps(before: LaboratoryGameState, moves: string[], final: string): HunterStep[] {
+	const { turn, offerTrees } = before.lab;
+	if (turn.phase !== 'AwaitingPairChoice' || !offerTrees) return [];
+	// Hunter breaks identical-path ties in offer order. A prefix alone is not a match.
+	for (const pair of [0, 1] as const) {
+		let node: MoveTree | undefined = offerTrees[pair];
+		for (const move of moves) node = node?.[move];
+		if (!node || Object.keys(node).length) continue;
+		const first = { before, pair, dfen: before.dfen, moves: [], pass: !moves.length };
+		const steps: HunterStep[] = [first];
+		if (moves.length === 2) {
+			const rolled = pairDfen(before.dfen, turn.offers[pair], before.activeSeat === 'Black');
+			const middle = afterMove(rolled, moves[0]);
+			if (middle) steps.push({ ...first, dfen: middle, moves: [moves[0]] });
+		}
+		if (moves.length) steps.push({ ...first, dfen: final, moves });
+		return steps;
+	}
+	return [];
+}
+
 export class LaboratoryGame {
 	state = $state<LaboratoryGameState | null>(null);
 	seat = $state<Seat>('White');
@@ -41,6 +72,9 @@ export class LaboratoryGame {
 	tree = $state<MoveTree | null>(null);
 	drawArmed = $state(false);
 	lastPass = $state<string | null>(null);
+	hunterStep = $state.raw<HunterStep | null>(null);
+	private hunterTurn: HunterTurn | null = null;
+	private stepTimer: ReturnType<typeof setTimeout> | undefined;
 	private commandId: string | null = null;
 	private appliedVersion: number | null = null;
 	private observedAt = 0;
@@ -58,6 +92,7 @@ export class LaboratoryGame {
 	get canAct(): boolean {
 		return (
 			!!this.state &&
+			!this.hunterStep &&
 			this.connected &&
 			!this.pending &&
 			!('Ended' in this.state.status) &&
@@ -128,6 +163,7 @@ export class LaboratoryGame {
 			state.version !== this.state?.version ||
 			state.dfen !== this.state?.dfen;
 		if (changed) {
+			this.presentHunter(state, seat);
 			this.treeEpoch += 1;
 			this.draft = [];
 			this.tree = validMoveTree(state.legalMoves) ? state.legalMoves : null;
@@ -145,6 +181,35 @@ export class LaboratoryGame {
 		}
 		if (changed && state.lab.turn.phase === 'PlayingSelectedPair' && this.tree === null)
 			void this.loadTree();
+	}
+
+	private stopPlayback(): void {
+		clearTimeout(this.stepTimer);
+		this.hunterStep = null;
+		this.hunterTurn = null;
+	}
+
+	private presentHunter(next: LaboratoryGameState, seat: Seat): void {
+		const played = this.hunterTurn;
+		this.stopPlayback();
+		const before = this.state;
+		if (
+			!played ||
+			!before ||
+			seat !== this.seat ||
+			played.version !== next.version ||
+			played.fenAfter !== next.dfen ||
+			before.commit !== next.commit
+		)
+			return;
+
+		const steps = hunterSteps(before, played.moves, next.dfen);
+		const advance = () => {
+			const step = steps.shift();
+			this.hunterStep = step ?? null;
+			if (step) this.stepTimer = setTimeout(advance, step.pass ? 1500 : 1000);
+		};
+		advance();
 	}
 
 	private async loadTree(): Promise<void> {
@@ -169,6 +234,7 @@ export class LaboratoryGame {
 		this.connected = connected;
 		if (!connected) this.rollIntent = null;
 		if (resynced) {
+			this.stopPlayback();
 			this.clearPending();
 			this.draft = [];
 		}
@@ -210,7 +276,7 @@ export class LaboratoryGame {
 			this.command({ RollSecond: {} }, { ...intent, version: appliedVersion, first: false });
 		}
 	}
-	frame(frame: unknown): void {
+	frame(frame: unknown, hunter = false): void {
 		if (!isRecord(frame)) return;
 		this.applyReceipt(frame.LabCommandApplied);
 		this.applyRejection(frame);
@@ -219,6 +285,19 @@ export class LaboratoryGame {
 			if (this.awaitingArm) this.clearPending();
 		}
 		if (isRecord(frame.TurnPlayed) && Array.isArray(frame.TurnPlayed.moves)) {
+			const { moves, v, seat, fenAfter } = frame.TurnPlayed;
+			if (
+				hunter &&
+				this.state &&
+				seat === this.state.activeSeat &&
+				seat !== this.seat &&
+				v === this.state.version + 1 &&
+				typeof fenAfter === 'string' &&
+				moves.length <= 2 &&
+				moves.every((m) => typeof m === 'string' && /^[a-h][1-8][a-h][1-8][qrbn]?$/.test(m))
+			) {
+				this.hunterTurn = { version: v, moves, fenAfter };
+			}
 			this.lastPass =
 				frame.TurnPlayed.moves.length === 0
 					? 'The selected pair had no legal moves. Turn passed.'
@@ -368,6 +447,7 @@ export class LaboratoryGame {
 		this.simple({ ArmDrawOffer: { armed } });
 	}
 	destroy(): void {
+		this.stopPlayback();
 		this.treeEpoch += 1;
 		this.connected = false;
 		this.clearPending();

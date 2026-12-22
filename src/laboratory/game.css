@@ -445,6 +445,7 @@
 	.lab-action-description {
 		display: none;
 	}
+	.lab-hunter-moves,
 	.lab-play-description {
 		display: block;
 		font-size: 11px;

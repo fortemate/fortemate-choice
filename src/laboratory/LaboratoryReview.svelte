@@ -7,7 +7,11 @@
 	import { LaboratoryRecordsApi, type LaboratoryTranscript } from '#lib/laboratory/records.js';
 	import type { PublicTurn } from '#lib/laboratory/protocol.js';
 	import LaboratoryBoard from './LaboratoryBoard.svelte';
-	let { api, session }: { api: LaboratoryApi; session: LaboratorySession } = $props();
+	let {
+		api,
+		session,
+		hunter = false,
+	}: { api: LaboratoryApi; session: LaboratorySession; hunter?: boolean } = $props();
 	let record = $state<LaboratoryTranscript | null>(null);
 	let loading = $state(false);
 	let error = $state('');
@@ -92,7 +96,17 @@
 </script>
 
 <section class="lab-record-controls" aria-label={m.laboratory_review_controls()}>
-	{#if rematchEligible}
+	{#if hunter && session.ended}
+		<button
+			class="lab-primary"
+			type="button"
+			disabled={session.pending}
+			onclick={() =>
+				session.createHunter(session.access?.mine.seat === 'White' ? 'Black' : 'White')}
+		>
+			{session.pending ? m.laboratory_hunter_connect() : m.laboratory_hunter_again()}
+		</button>
+	{:else if rematchEligible}
 		<p class="lab-hint">{m.laboratory_review_rematch_note()}</p>
 		<div class="lab-record-buttons">
 			<button

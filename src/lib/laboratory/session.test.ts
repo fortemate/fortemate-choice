@@ -163,6 +163,79 @@ describe('laboratory session', () => {
 		}
 	});
 
+	it.each([white, black])(
+		'opens the $seat board directly against Hunter and restores only that seat',
+		async (mine) => {
+			const window = makeWindow();
+			const state = { ...gameState(), timeControl: { Unlimited: {} }, clocks: null };
+			const { api, createSpy } = makeApi(state);
+			const hunter = vi.spyOn(api, 'createHunter').mockResolvedValue({ mine, state });
+			const session = new LaboratorySession(api, window.environment);
+			await session.createHunter(mine.seat);
+			expect(hunter).toHaveBeenCalledWith(mine.seat);
+			expect(createSpy).not.toHaveBeenCalled();
+			expect(session.route.kind).toBe('board');
+			expect(session.access).toEqual({ mine, hunter: true });
+			expect(session.invitationUrl).toBeNull();
+			expect(connectionMocks.open).toHaveBeenCalledTimes(1);
+			expect(connectionMocks.open.mock.calls[0][1]).toEqual(mine);
+			connectionCallbacks().onStatus('open');
+			expect(window.currentUrl().href).toBe(`https://lab.example/game/${gameId}`);
+			expect(loadRoomAccess(window.storage as unknown as Storage, gameId)).toEqual({
+				mine,
+				hunter: true,
+			});
+			session.destroy();
+
+			const reloaded = new LaboratorySession(api, window.environment);
+			await reloaded.open();
+			expect(reloaded.route.kind).toBe('board');
+			expect(reloaded.access).toEqual({ mine, hunter: true });
+			expect(reloaded.invitationUrl).toBeNull();
+			expect(hunter).toHaveBeenCalledTimes(1);
+			expect(connectionMocks.open).toHaveBeenCalledTimes(2);
+			expect(connectionMocks.open.mock.calls[1][1]).toEqual(mine);
+			reloaded.destroy();
+		},
+	);
+
+	it('coalesces Hunter double-clicks and ignores friend creation while Hunter is starting', async () => {
+		const window = makeWindow();
+		const { api, createSpy } = makeApi();
+		const hunter = vi
+			.spyOn(api, 'createHunter')
+			.mockResolvedValue({ mine: white, state: gameState() });
+		const session = new LaboratorySession(api, window.environment);
+		const first = session.createHunter('White');
+		const second = session.createHunter('Black');
+		const friend = session.create(timeControl, 'Black');
+		expect(session.pending).toBe(true);
+		await Promise.all([first, second, friend]);
+		expect(hunter).toHaveBeenCalledTimes(1);
+		expect(createSpy).not.toHaveBeenCalled();
+		expect(connectionMocks.open).toHaveBeenCalledTimes(1);
+		expect(session.pending).toBe(false);
+		session.destroy();
+	});
+
+	it('keeps the home page usable when Hunter cannot start', async () => {
+		const window = makeWindow();
+		const { api } = makeApi();
+		vi.spyOn(api, 'createHunter').mockRejectedValue(new LaboratoryError('connection'));
+		const session = new LaboratorySession(api, window.environment);
+		await session.createHunter('random');
+		expect(session.error).toBe('hunter');
+		expect(session.route.kind).toBe('home');
+		expect(session.pending).toBe(false);
+		expect(session.access).toBeNull();
+		expect(window.navigations).toHaveLength(0);
+		expect(connectionMocks.open).not.toHaveBeenCalled();
+		await session.create(timeControl, 'White');
+		expect(session.error).toBeNull();
+		expect(session.route.kind).toBe('invite');
+		session.destroy();
+	});
+
 	it.each([
 		['White', 'unavailable'],
 		['White', 'read-blocked'],
@@ -207,6 +280,27 @@ describe('laboratory session', () => {
 		connectionCallbacks(connectionMocks.open.mock.calls.length - 1).onStatus('open');
 		expect(reloaded.persisted).toBe(false);
 		expect(window.currentUrl().href).toBe(privateUrl.href);
+		reloaded.destroy();
+	});
+
+	it('recovers the Hunter board on a cold reload without session storage', async () => {
+		const window = makeWindow();
+		window.environment.storage = null;
+		const state = { ...gameState(), timeControl: { Unlimited: {} }, clocks: null };
+		const { api } = makeApi(state);
+		vi.spyOn(api, 'hunterEnabled', 'get').mockReturnValue(true);
+		vi.spyOn(api, 'createHunter').mockResolvedValue({ mine: white, state });
+		const session = new LaboratorySession(api, window.environment);
+		await session.createHunter('White');
+		connectionCallbacks().onStatus('open');
+		expect(window.currentUrl().search).toBe('');
+		expect(window.currentUrl().hash).toContain('&hunter=1');
+		session.destroy();
+		const reloaded = new LaboratorySession(api, window.environment);
+		await reloaded.open();
+		expect(reloaded.access).toEqual({ mine: white, hunter: true });
+		expect(reloaded.invitationUrl).toBeNull();
+		expect(api.createHunter).toHaveBeenCalledTimes(1);
 		reloaded.destroy();
 	});
 

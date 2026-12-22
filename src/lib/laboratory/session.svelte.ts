@@ -30,7 +30,7 @@ export interface LaboratoryWindow {
 	identityStorage: Storage | null;
 }
 
-export type JourneyError = LabErrorCode | 'invalid' | 'occupied';
+export type JourneyError = LabErrorCode | 'invalid' | 'occupied' | 'hunter';
 type RoomLocation = Extract<LabLocation, { gameId: string }>;
 
 function failureCode(error: unknown): LabErrorCode {
@@ -153,7 +153,8 @@ export class LaboratorySession {
 					if (epoch === this.connectionEpoch && !this.disposed) this.error = code;
 				},
 				onFrame: (frame) => {
-					if (epoch === this.connectionEpoch && !this.disposed) this.game.frame(frame);
+					if (epoch === this.connectionEpoch && !this.disposed)
+						this.game.frame(frame, access.hunter && this.api.hunterEnabled);
 				},
 				onReady: (ready, resynced) => {
 					if (epoch === this.connectionEpoch && !this.disposed) this.game.status(ready, resynced);
@@ -204,7 +205,11 @@ export class LaboratorySession {
 			this.candidate = null;
 			this.connect();
 		} else if (route.kind === 'board' && route.access) {
-			this.access = { mine: route.access };
+			// A board fragment can restore presentation only. Seat verification is unchanged.
+			this.access =
+				route.hunter && this.api.hunterEnabled && 'Unlimited' in state.timeControl
+					? { mine: route.access, hunter: true }
+					: { mine: route.access };
 			this.game.accept(this.state!, this.access.mine.seat);
 			this.connect();
 		}
@@ -235,6 +240,29 @@ export class LaboratorySession {
 			if (this.currentLoad(epoch)) this.error = failureCode(error);
 		} finally {
 			if (this.currentLoad(epoch)) this.loading = false;
+		}
+	}
+
+	async createHunter(preference: Seat | 'random'): Promise<void> {
+		if (this.pending || this.disposed) return;
+		const epoch = ++this.loadEpoch;
+		this.pending = true;
+		this.error = null;
+		try {
+			const { mine, state } = await this.api.createHunter(chooseSeat(preference));
+			if (!this.currentLoad(epoch)) return;
+			this.closeConnection();
+			this.game.reset();
+			this.access = { mine, hunter: true };
+			this.state = state;
+			this.rematchWaiting = false;
+			this.remember(this.access);
+			this.showBoard();
+			this.connect();
+		} catch {
+			if (this.currentLoad(epoch)) this.error = 'hunter';
+		} finally {
+			if (this.currentLoad(epoch)) this.pending = false;
 		}
 	}
 
@@ -285,6 +313,7 @@ export class LaboratorySession {
 		const url = new SvelteURL(buildLabBoardUrl(this.window.origin, this.access.mine));
 		// Until the socket authenticates, keep the fragment so a refresh cannot lose this capability.
 		if (this.retained(this.access.mine.gameId) && this.persisted) url.hash = '';
+		else if (this.access.hunter) url.hash += '&hunter=1';
 		this.window.navigate(url.toString(), false);
 		this.route = { kind: 'board', gameId: this.access.mine.gameId, access: this.access.mine };
 		this.error = null;

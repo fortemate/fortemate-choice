@@ -7,7 +7,7 @@
 	import type { Seat } from '#lib/live/liveTypes.js';
 	import LaboratoryPlayBoard from './LaboratoryPlayBoard.svelte';
 	import './game.css';
-	let { game }: { game: LaboratoryGame } = $props();
+	let { game, hunter = false }: { game: LaboratoryGame; hunter?: boolean } = $props();
 	let controls = $state<HTMLElement>();
 	let source = $state<string | null>(null);
 	let board = $state<{ focusBoard(): void }>();
@@ -35,11 +35,19 @@
 	];
 	const colorName = (seat: Seat) =>
 		seat === 'White' ? m.laboratory_white() : m.laboratory_black();
-	const position = $derived(game.state);
+	const step = $derived(game.hunterStep);
+	const position = $derived(step?.before ?? game.state);
+	const hunterCaption = $derived(
+		step
+			? (step.pass ? m.lab_game_hunter_pass : m.lab_game_hunter_selected)({ number: step.pair + 1 })
+			: '',
+	);
 	const turn = $derived(position?.lab.turn);
+	const selectedPair = $derived(step?.pair ?? turn?.selectedPairIndex);
 	const phase = $derived(turn?.phase);
 	const otherSeat: Seat = $derived(game.seat === 'White' ? 'Black' : 'White');
 	const ended = $derived(position !== null && 'Ended' in position.status);
+	const opponentTurn = $derived(hunter ? m.lab_game_hunter_turn() : m.lab_game_friend_turn());
 	const ownTurn = $derived(position?.activeSeat === game.seat);
 	const showOffers = $derived(!!turn && (turn.phase !== 'AwaitingSecondRoll' || ended));
 	const direct = $derived(!!game.branches && ownTurn);
@@ -54,7 +62,7 @@
 		),
 	]);
 	function choiceTitle() {
-		if (!direct) return ownTurn ? m.lab_game_choice() : m.lab_game_friend_turn();
+		if (!direct) return ownTurn ? m.lab_game_choice() : opponentTurn;
 		if (drafting && game.pending) return m.lab_game_confirming();
 		if (blocked) return m.lab_game_pass_title();
 		if (!drafting) return m.lab_game_move_piece();
@@ -96,9 +104,11 @@
 			[...turn.offers[0]].sort().join() === [...turn.offers[1]].sort().join(),
 	);
 	const announcement = $derived(
-		turn
-			? `${ownTurn ? m.lab_game_your_turn() : m.lab_game_friend_turn()}. ${phaseTitle}. ${showOffers ? turn.offers.map((_, index) => pairLabel(index)).join('. ') : ''} ${turn.selectedPairIndex !== null ? m.lab_game_selected_announcement({ number: turn.selectedPairIndex + 1 }) : ''} ${game.lastPass ?? ''}`
-			: m.lab_game_loading(),
+		step
+			? hunterCaption
+			: turn
+				? `${ownTurn ? m.lab_game_your_turn() : opponentTurn}. ${phaseTitle}. ${showOffers ? turn.offers.map((_, index) => pairLabel(index)).join('. ') : ''} ${turn.selectedPairIndex !== null ? m.lab_game_selected_announcement({ number: turn.selectedPairIndex + 1 }) : ''} ${game.lastPass ?? ''}`
+				: m.lab_game_loading(),
 	);
 	$effect(() => {
 		const focusPhase = phase;
@@ -153,11 +163,11 @@
 					: m.lab_game_to_act({ color: colorName(position.activeSeat) })}
 		</span>
 	</div>
-	{#if !game.connected && !ended}<div class="lab-alert lab-game-notice" role="status">
+	{#if !game.connected && !ended && !step}<div class="lab-alert lab-game-notice" role="status">
 			{m.lab_game_reconnect()}
 		</div>{/if}
 	{#if game.error}<div class="lab-alert lab-game-notice" role="alert">{game.error}</div>{/if}
-	{#if game.lastPass}<p class="lab-pass-notice" role="status">{game.lastPass}</p>{/if}
+	{#if game.lastPass && !step}<p class="lab-pass-notice" role="status">{game.lastPass}</p>{/if}
 	<div class="lab-game-grid" class:lab-direct={direct}>
 		<section class="lab-game-board-column" aria-label={m.lab_game_board_clocks()}>
 			<div class="lab-player">
@@ -167,12 +177,18 @@
 					alt=""
 				/>
 				<div>
-					<p class="lab-seat-name">{m.lab_game_friend_color({ color: colorName(otherSeat) })}</p>
+					<p class="lab-seat-name">
+						{hunter
+							? m.lab_game_hunter_color({ color: colorName(otherSeat) })
+							: m.lab_game_friend_color({ color: colorName(otherSeat) })}
+					</p>
 					<p class="lab-seat-status">
 						{ended
 							? m.lab_game_finished()
 							: position.activeSeat === otherSeat
-								? m.lab_game_clock_running()
+								? hunter
+									? opponentTurn
+									: m.lab_game_clock_running()
 								: m.lab_game_wait()}
 					</p>
 				</div>
@@ -187,9 +203,9 @@
 				</span>
 			</div>
 			<LaboratoryPlayBoard
-				dfen={game.boardDfen}
+				dfen={step?.dfen ?? game.boardDfen}
 				bind:source
-				lastMove={game.draft.at(-1)}
+				lastMove={step?.moves.at(-1) ?? game.draft.at(-1)}
 				seat={game.seat}
 				moves={game.moves}
 				disabled={!game.canMove}
@@ -210,7 +226,7 @@
 							: game.connected
 								? ownTurn
 									? m.lab_game_your_turn()
-									: m.lab_game_friend_turn()
+									: opponentTurn
 								: m.lab_game_reconnecting()}
 					</p>
 				</div>
@@ -240,7 +256,9 @@
 								: m.lab_game_two_pairs()}
 					</span>
 				</div>
-				<h2>{ended ? resultLabel() : !ownTurn ? m.lab_game_friend_turn() : phaseTitle}</h2>
+				<h2>
+					{step ? hunterCaption : ended ? resultLabel() : !ownTurn ? opponentTurn : phaseTitle}
+				</h2>
 				{#if ended}
 					<p class="lab-action-description">
 						{m.lab_game_result_description({
@@ -250,6 +268,18 @@
 				{:else if turn.phase === 'AwaitingPlayers'}
 					<p class="lab-action-description">
 						{m.lab_game_wait_description()}
+					</p>
+				{:else if step}
+					<p class="lab-action-description lab-hunter-moves" role="status">
+						{step.moves.length
+							? step.moves.map((move) => move.slice(0, 2) + '–' + move.slice(2)).join(' · ')
+							: pairLabel(step.pair)}
+					</p>
+				{:else if !ownTurn && hunter}
+					<p class="lab-action-description">
+						{turn.phase === 'AwaitingPairChoice'
+							? m.lab_game_hunter_choice()
+							: m.lab_game_hunter_roll()}
 					</p>
 				{:else if !ownTurn}
 					<p class="lab-action-description">
@@ -284,7 +314,7 @@
 						aria-label={m.lab_game_pairs()}
 					>
 						{#each turn.offers as pair, index (index)}
-							{@const chosen = turn.selectedPairIndex === index}
+							{@const chosen = selectedPair === index}
 							{@const selectable = turn.phase === 'AwaitingPairChoice' && game.canAct && !drafting}
 							{@const branch = game.branches?.find((b) => b.index === index)}
 							{@const remaining =
@@ -305,7 +335,7 @@
 								class="lab-pair-card"
 								class:lab-pair-chosen={chosen}
 								class:lab-pair-highlight={matches}
-								class:lab-pair-discarded={(turn.selectedPairIndex !== null && !chosen) || excluded}
+								class:lab-pair-discarded={(selectedPair != null && !chosen) || excluded}
 								class:lab-pair-blocked={unplayable}
 								aria-label={pairLabel(index)}
 								aria-describedby={`lab-pair-state-${index}`}
@@ -339,6 +369,7 @@
 									id={`lab-pair-state-${index}`}
 								>
 									{#if unplayable}{m.lab_game_no_moves()}
+									{:else if step}{m.lab_game_and({ first: names[pair[0]], second: names[pair[1]] })}
 									{:else if chosen}{m.lab_game_locked()}
 									{:else if turn.selectedPairIndex !== null}{m.lab_game_not_selected()}
 									{:else if !ownTurn || ended}{m.lab_game_and({
@@ -484,19 +515,19 @@
 						</div>
 					</section>{/if}
 				<div class="lab-game-secondary">
-					<label class="lab-draw-checkbox">
-						<input
-							type="checkbox"
-							checked={game.drawArmed}
-							disabled={!game.canAct || position.mayOfferDraw === false}
-							onchange={(event) => game.armDraw(event.currentTarget.checked)}
-						/>
-						{m.lab_game_offer_draw()}
-					</label><button
+					{#if !hunter}<label class="lab-draw-checkbox">
+							<input
+								type="checkbox"
+								checked={game.drawArmed}
+								disabled={!game.canAct || position.mayOfferDraw === false}
+								onchange={(event) => game.armDraw(event.currentTarget.checked)}
+							/>
+							{m.lab_game_offer_draw()}
+						</label>{/if}<button
 						type="button"
 						class="lab-text-button"
 						bind:this={resignButton}
-						disabled={!game.connected || game.pending}
+						disabled={!game.connected || game.pending || !!step}
 						onclick={confirmResign}
 					>
 						{m.lab_game_resign()}
@@ -522,7 +553,7 @@
 							</button><button
 								type="button"
 								class="lab-secondary"
-								disabled={!game.connected || game.pending}
+								disabled={!game.connected || game.pending || !!step}
 								onkeydown={(event) => {
 									if (event.key === 'Escape') cancelResign();
 								}}

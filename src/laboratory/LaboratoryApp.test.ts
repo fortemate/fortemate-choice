@@ -106,6 +106,35 @@ describe('LaboratoryApp', () => {
 		history.replaceState(null, '', '/');
 	});
 
+	it('starts Hunter with the chosen color without displaying an invitation', async () => {
+		const { api, create } = apiFor();
+		vi.spyOn(api, 'hunterEnabled', 'get').mockReturnValue(true);
+		const start = vi.spyOn(api, 'createHunter').mockResolvedValue({
+			mine: black,
+			state: gameState({ Unlimited: {} }),
+		});
+		render(LaboratoryApp, { props: { api } });
+		await fireEvent.click(screen.getByRole('button', { name: 'Black' }));
+		await fireEvent.click(screen.getByRole('button', { name: 'Play against Hunter' }));
+		await screen.findByText('Connecting to Hunter…');
+		expect(start).toHaveBeenCalledWith('Black');
+		expect(create).not.toHaveBeenCalled();
+		expect(screen.queryByLabelText(/invitation for your friend/i)).toBeNull();
+		expect(mocks.open).toHaveBeenCalledTimes(1);
+	});
+
+	it('keeps invitations available when Hunter is offline', async () => {
+		const { api } = apiFor();
+		vi.spyOn(api, 'hunterEnabled', 'get').mockReturnValue(true);
+		vi.spyOn(api, 'createHunter').mockRejectedValue(new LaboratoryError('unavailable'));
+		render(LaboratoryApp, { props: { api } });
+		await fireEvent.click(screen.getByRole('button', { name: 'Play against Hunter' }));
+		await screen.findByText('Hunter is unavailable');
+		expect(mocks.open).not.toHaveBeenCalled();
+		await fireEvent.click(screen.getByRole('button', { name: 'Create a game' }));
+		await screen.findByLabelText(/invitation for your friend/i);
+	});
+
 	it('shows six clock presets with 10+10 and random color selected, then submits no clock and Black once', async () => {
 		const { api, create } = apiFor();
 		let finishCreate!: (value: { creation: CreationResponse; state: LaboratoryGameState }) => void;

@@ -12,6 +12,7 @@ export interface SeatAccess {
 export interface RoomAccess {
 	mine: SeatAccess;
 	invitation?: SeatAccess;
+	hunter?: true;
 }
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -74,7 +75,7 @@ export function buildLabBoardUrl(origin: string, access: SeatAccess): string {
 
 export type LabLocation =
 	| { kind: 'home' }
-	| { kind: 'invite' | 'board'; gameId: string; access: SeatAccess | null }
+	| { kind: 'invite' | 'board'; gameId: string; access: SeatAccess | null; hunter?: true }
 	| { kind: 'invalid' };
 
 function hasDuplicateOrInvalidParams(params: URLSearchParams, allowed: Set<string>): boolean {
@@ -106,7 +107,10 @@ export function parseLabLocation(url: URL): LabLocation {
 		return { kind: 'invalid' };
 	}
 	const params = new URLSearchParams(fragment);
-	if (hasDuplicateOrInvalidParams(params, new Set(['token', 'as']))) return { kind: 'invalid' };
+	const allowed = new Set(['token', 'as']);
+	if (match[1] === 'game' && params.get('hunter') === '1' && params.has('token'))
+		allowed.add('hunter');
+	if (hasDuplicateOrInvalidParams(params, allowed)) return { kind: 'invalid' };
 	return locationWithAccess(match[1] === 'invite' ? 'invite' : 'board', gameId, params);
 }
 
@@ -132,6 +136,7 @@ function locationWithAccess(
 		kind,
 		gameId,
 		access: { gameId, seat: as === 'white' ? 'White' : 'Black', token },
+		...(params.has('hunter') ? { hunter: true as const } : {}),
 	};
 }
 
@@ -159,7 +164,8 @@ function decodeRoom(value: unknown, expectedGameId: string): RoomAccess | null {
 			return null;
 		}
 	}
-	return invitation ? { mine, invitation } : { mine };
+	if (invitation) return { mine, invitation };
+	return roomRecord.hunter === true ? { mine, hunter: true } : { mine };
 }
 
 export function saveRoomAccess(storage: Storage, room: RoomAccess): boolean {
@@ -186,6 +192,7 @@ export function saveRoomAccess(storage: Storage, room: RoomAccess): boolean {
 		const savedInvitation = invitation ?? existing?.invitation;
 		const savedRoom: RoomAccess = { mine };
 		if (savedInvitation) savedRoom.invitation = savedInvitation;
+		else if (room.hunter || existing?.hunter) savedRoom.hunter = true;
 		storage.setItem(key, JSON.stringify({ schemaVersion: SCHEMA_VERSION, room: savedRoom }));
 		return true;
 	} catch {

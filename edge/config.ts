@@ -17,6 +17,7 @@ export function roomConfig(mode: string | undefined, env: Record<string, string 
 		env: {
 			ASSETS: bindings.assets(),
 			ROOM_ORIGIN: bindings.text(origin),
+			HUNTER_SHA256: bindings.text(env.CHOICE_HUNTER_SHA256 || 'disabled'),
 			ROOMS: bindings.durableObject({ worker: name, exportName: 'ChoiceRoom' }),
 		},
 		assets: { htmlHandling: 'none' as const, notFoundHandling: 'none' as const },

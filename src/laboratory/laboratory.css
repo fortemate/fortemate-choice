@@ -990,3 +990,39 @@ legend {
 		transition: none;
 	}
 }
+
+.lab-form.lab-preview-form {
+	gap: 19px;
+}
+.lab-hunter {
+	justify-content: flex-start;
+	gap: 10px;
+	padding-block: 11px;
+}
+.lab-hunter span {
+	margin-left: auto;
+	font-weight: 400;
+	font-size: 12px;
+}
+.lab-hunter + .lab-alert {
+	margin-top: 12px;
+}
+.lab-friend-divider {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	color: var(--lab-muted);
+	font-size: 12px;
+}
+.lab-friend-divider::before,
+.lab-friend-divider::after {
+	content: '';
+	height: 1px;
+	flex: 1;
+	background: var(--lab-line);
+}
+.lab-invite-button {
+	background: var(--lab-selection);
+	color: var(--lab-ink);
+	border-color: var(--lab-line);
+}

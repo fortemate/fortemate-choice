@@ -22,6 +22,29 @@ share an output directory. Stop the process with Ctrl+C. Local Durable Object st
 The Worker rejects other origins, has no private API binding and has no domain or public preview.
 Do not deploy the local build or reuse its output for any other mode.
 
+## Hunter games
+
+The `choice-rooms` build at the exact loopback origin requires a separate Hunter Choice
+checkout for bot games. In that checkout, install its pinned tools with `mise install`
+and run `mise run bridge` in a second terminal. Leave the bridge running on port 8792
+alongside the preview. Choose your color and
+press the button to enter an unrated game without a clock. The bridge creates the room,
+joins the opposite seat and returns only the human seat and the room commitment. The
+ordinary invite flow remains available when the bridge is offline. At the end of a game,
+playing again creates a fresh room with colors reversed.
+
+For hosted rooms, set `CHOICE_HUNTER_SHA256` when building to enable **Play against Hunter**.
+The value is the lowercase SHA-256 digest of the agent's random 64-character hexadecimal
+bearer key, excluding its trailing newline. Keep the key on the agent host. Release the
+matching `HUNTER_SHA256` text binding and client assets together. Omit the build variable
+to disable hosted Hunter. Never put the key in client settings or a URL.
+
+The agent opens an outbound WebSocket to `/games/hunter/agent`. Its handshake must send
+`Origin` equal to `ROOM_ORIGIN` and the bearer key in the `Authorization` header. A named
+object in the existing room namespace handles start requests only. It hands the agent
+the opposite seat and releases the player's seat after the agent confirms joining.
+Game traffic uses the regular room protocol. The lobby keeps no persistent seat records.
+
 ## Verify
 
 With the preview running, use a second terminal:
