@@ -63,7 +63,7 @@
 		"@sveltejs/vite-plugin-svelte": "7.3.2",
 		"@testing-library/jest-dom": "8.0.0",
 		"@testing-library/svelte": "5.4.2",
-		"@types/node": "26.6.6",
+		"@types/node": "26.6.12",
 		"@vitest/coverage-v8": "5.1.2",
 		"cf": "1.0.0-rc.6",
 		"eslint": "10.15.0",
